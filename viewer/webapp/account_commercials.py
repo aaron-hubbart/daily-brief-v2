@@ -36,12 +36,10 @@ _COMMERCIAL_UPDATE_RE = re.compile(
     r'^\s*[-*]?\s*Commercial update\s*:\s*(.+?)\s*$',
     re.IGNORECASE | re.MULTILINE,
 )
-_ASKS_HEADING_RE = re.compile(
-    r'Open asks by role[^\n]*\n((?:[ \t]*[-*].*(?:\n|$))+)',
-    re.IGNORECASE,
-)
+_ASKS_HEADING_TEXT = 'open asks by role'
+# A bullet ("-", "*", "•") or numbered ("1.", "2)") marker before the role label.
 _ROLE_ASK_RE = {
-    role: re.compile(rf'^\s*[-*]?\s*{role}\s*:\s*(.*?)\s*$', re.IGNORECASE | re.MULTILINE)
+    role: re.compile(rf'^\s*(?:[-*•]|\d+[.)])?\s*{role}\s*:\s*(.*?)\s*$', re.IGNORECASE)
     for role in ('ae', 'tam', 'csm')
 }
 _NONE_ASK_RE = re.compile(r'^none\b', re.IGNORECASE)
@@ -71,14 +69,39 @@ def parse_role_asks(text: str) -> Dict[str, Optional[str]]:
     starting with "None" maps to None, as does a role whose label is missing
     or a doc with no such block at all (every existing Context Doc predates
     this field, so all-None is the normal case)."""
+    block = _asks_block_lines(text)
     result: Dict[str, Optional[str]] = {}
-    heading_match = _ASKS_HEADING_RE.search(text)
-    block = heading_match.group(1) if heading_match else ''
     for role in ('ae', 'tam', 'csm'):
-        match = _ROLE_ASK_RE[role].search(block)
-        value = match.group(1).strip() if match else ''
+        value = ''
+        for line in block:
+            match = _ROLE_ASK_RE[role].match(line)
+            if match:
+                value = match.group(1).strip()
+                break
         result[role] = None if (not value or _NONE_ASK_RE.match(value)) else value
     return result
+
+
+def _asks_block_lines(text: str) -> List[str]:
+    """The non-blank lines under the "Open asks by role" heading. Blank
+    lines directly after the heading are skipped, and the block ends at the
+    next blank line or the end of the doc. A heading with no captured lines
+    is logged, so a format drift shows up instead of silently reading as
+    "no asks"."""
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        if _ASKS_HEADING_TEXT not in line.lower():
+            continue
+        block: List[str] = []
+        for following in lines[index + 1:]:
+            if following.strip():
+                block.append(following)
+            elif block:
+                break
+        if not any(_ROLE_ASK_RE[role].match(line) for line in block for role in _ROLE_ASK_RE):
+            logger.warning('parse_role_asks: "Open asks by role" heading found but no AE/TAM/CSM ask lines under it')
+        return block
+    return []
 
 
 def compute_renewal_window(renewal: Optional[str], today: date) -> str:

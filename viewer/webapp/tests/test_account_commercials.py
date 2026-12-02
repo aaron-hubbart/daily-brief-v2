@@ -156,3 +156,44 @@ def test_count_needing_attention_sums_red_and_yellow():
         {'key': 'green', 'count': 5}, {'key': 'grey', 'count': 3},
     ]
     assert count_needing_attention(groups) == 3
+
+
+def test_parse_role_asks_tolerates_blank_line_after_heading():
+    # Format drift: a blank line between the heading and its bullets.
+    text = (
+        "Open asks by role (max 1 each):\n"
+        "\n"
+        "- AE: Confirm pricing approval\n"
+        "- TAM: None currently\n"
+        "- CSM: Schedule exec review\n"
+    )
+    assert parse_role_asks(text) == {'ae': 'Confirm pricing approval', 'tam': None, 'csm': 'Schedule exec review'}
+
+
+def test_parse_role_asks_tolerates_numbered_bullets():
+    text = (
+        "Open asks by role (max 1 each):\n"
+        "1. AE: Confirm pricing approval\n"
+        "2. TAM: None currently\n"
+        "3. CSM: Schedule exec review\n"
+    )
+    assert parse_role_asks(text) == {'ae': 'Confirm pricing approval', 'tam': None, 'csm': 'Schedule exec review'}
+
+
+def test_parse_role_asks_block_ends_at_blank_line():
+    # Lines after a blank line belong to another section, not the asks block.
+    text = (
+        "Open asks by role (max 1 each):\n"
+        "- AE: Confirm pricing approval\n"
+        "\n"
+        "- TAM: Should not be picked up\n"
+    )
+    assert parse_role_asks(text) == {'ae': 'Confirm pricing approval', 'tam': None, 'csm': None}
+
+
+def test_parse_role_asks_heading_with_no_asks_logs_warning(caplog):
+    text = "Open asks by role (max 1 each):\n\nCommercial update: something\n"
+    with caplog.at_level('WARNING', logger='account_commercials'):
+        result = parse_role_asks(text)
+    assert result == {'ae': None, 'tam': None, 'csm': None}
+    assert any('Open asks by role' in r.getMessage() for r in caplog.records)
