@@ -425,11 +425,19 @@ def get_account_projects(refresh_token: str, folder_id: Optional[str] = None) ->
     """Read account-config.json from the /config subfolder in Drive and return
     a flat list of {'account_name': ..., 'project_gid': ...} dicts suitable for
     the live Asana pull.  Includes only primary-tier entries from accounts[]
-    that have a project_gid (secondary accounts are excluded from the live
-    pull on purpose — they're not in scope for every run, see Resolve
-    In-Scope Accounts in SKILL.md), plus the top-level internal_project_gid
-    (labelled 'Internal'). An account with no `tier` field is treated as
-    primary, since the schema always sets it explicitly going forward.
+    (secondary accounts are excluded from the live pull on purpose — they're
+    not in scope for every run, see Resolve In-Scope Accounts in SKILL.md),
+    plus the top-level internal_project_gid (labelled 'Internal'). An account
+    with no `tier` field is treated as primary, since the schema always sets
+    it explicitly going forward.
+
+    project_gid itself now lives in the shared account directory
+    (read_shared_account_config), not in this per-user file — account-config.json
+    only carries this user's tier/run-days selection. Each primary-tier
+    account here is joined against the shared directory by normalized name
+    to find its project_gid; an account with no matching shared entry falls
+    back to a project_gid embedded directly in this file, if present, for
+    accounts not yet synced to the shared directory.
 
     Results are cached for 5 minutes (same TTL as folder lookups) since the
     config changes rarely — at most when the skill syncs new accounts."""
@@ -470,6 +478,8 @@ def get_account_projects(refresh_token: str, folder_id: Optional[str] = None) ->
             return []
 
         config = _download_json(drive, files[0]['id'])
+        shared_config = read_shared_account_config(refresh_token) or {}
+        shared_by_name = index_shared_accounts_by_name(shared_config.get('accounts', []))
 
         projects: List[Dict] = []
 
@@ -480,9 +490,12 @@ def get_account_projects(refresh_token: str, folder_id: Optional[str] = None) ->
 
         # Per-account project GIDs — primary tier only (see docstring)
         for acct in config.get('accounts', []):
-            gid = acct.get('project_gid')
+            if acct.get('tier', 'primary') != 'primary':
+                continue
             name = acct.get('name') or acct.get('account_name', 'Unknown')
-            if gid and acct.get('tier', 'primary') == 'primary':
+            shared = shared_by_name.get(_normalize_account_name(name))
+            gid = (shared or {}).get('project_gid') or acct.get('project_gid')
+            if gid:
                 projects.append({'account_name': name, 'project_gid': str(gid)})
 
         logger.info('get_account_projects: loaded %d projects from Drive config', len(projects))
@@ -547,6 +560,180 @@ def validate_day_planning_categories(categories) -> Tuple[Optional[List[Dict]], 
     return cleaned, None
 
 
+# ── My Portfolio: shared account directory + personal selection ─────────
+#
+# Two Drive files now cover what one account-config.json used to:
+#   - The shared account directory (read/write_shared_account_config,
+#     SHARED_ACCOUNT_CONFIG_FOLDER_ID) — master Slack/Asana/Drive details
+#     for every known account, in a fixed Shared Drive folder every
+#     signed-in user reads the same copy of.
+#   - account-config.json (read/write_account_config, per-user /config
+#     folder, unchanged location) — this user's own portfolio selection:
+#     which shared accounts they've included, their tier, and (for
+#     secondary accounts) which weekdays it runs on.
+# The functions below validate each file's own shape and join the two for
+# the My Portfolio tab's merged view.
+
+WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+_WEEKDAY_SET = set(WEEKDAYS)
+
+
+def validate_run_days(run_days) -> Tuple[Optional[List[str]], Optional[str]]:
+    """Validates a secondary account's run_days payload: must be an array of
+    distinct full weekday names (multi-select — a secondary account can run
+    on more than one day a week). Returns (cleaned_list, None) on success,
+    or (None, error_message) on failure. None/missing is treated as "no
+    days picked yet", not an error."""
+    if run_days is None:
+        return [], None
+    if not isinstance(run_days, list):
+        return None, 'run_days must be an array'
+    cleaned = []
+    seen = set()
+    for day in run_days:
+        if day not in _WEEKDAY_SET:
+            return None, f'Invalid run day: {day!r}'
+        if day not in seen:
+            seen.add(day)
+            cleaned.append(day)
+    return cleaned, None
+
+
+def validate_portfolio_accounts(accounts) -> Tuple[Optional[List[Dict]], Optional[str]]:
+    """Validates the accounts array of a personal account-config.json
+    payload — this user's My Portfolio selection (which shared accounts
+    they've included, tier, run days), not the shared directory's master
+    Slack/Asana/Drive details (see validate_shared_accounts). Returns
+    (cleaned_accounts, None) on success, or (None, error_message)."""
+    if not isinstance(accounts, list):
+        return None, 'accounts must be an array'
+    cleaned = []
+    for entry in accounts:
+        if not isinstance(entry, dict):
+            return None, 'Each account must be an object'
+        name = str(entry.get('account_name', '')).strip()
+        if not name:
+            return None, 'Each account needs a non-empty account_name'
+        tier = entry.get('tier') or 'primary'
+        if tier not in ('primary', 'secondary'):
+            return None, f'{name}: invalid tier {tier!r}'
+        run_days, err = validate_run_days(entry.get('run_days'))
+        if err:
+            return None, f'{name}: {err}'
+        cleaned_entry = {'account_name': name, 'tier': tier}
+        if tier == 'secondary':
+            cleaned_entry['run_days'] = run_days
+        cleaned.append(cleaned_entry)
+    return cleaned, None
+
+
+def validate_shared_accounts(accounts) -> Tuple[Optional[List[Dict]], Optional[str]]:
+    """Validates the shared account directory's accounts array — the master
+    Slack/Asana/Drive details for every known account (not any one user's
+    tier/run-days selection, see validate_portfolio_accounts). Returns
+    (cleaned_accounts, None) on success, or (None, error_message)."""
+    if not isinstance(accounts, list):
+        return None, 'accounts must be an array'
+    cleaned = []
+    seen_names = set()
+    for entry in accounts:
+        if not isinstance(entry, dict):
+            return None, 'Each account must be an object'
+        name = str(entry.get('account_name', '')).strip()
+        if not name:
+            return None, 'Each account needs a non-empty account_name'
+        key = _normalize_account_name(name)
+        if key in seen_names:
+            return None, f'Duplicate account: {name}'
+        seen_names.add(key)
+        supporting = entry.get('supporting_slack_channel_ids') or []
+        if not isinstance(supporting, list):
+            return None, f'{name}: supporting_slack_channel_ids must be an array'
+        cleaned.append({
+            'account_name': name,
+            'slack_channel_name': str(entry.get('slack_channel_name', '') or '').strip(),
+            'slack_channel_id': str(entry.get('slack_channel_id', '') or '').strip(),
+            'supporting_slack_channel_ids': [str(s).strip() for s in supporting if str(s).strip()],
+            'asana_board_name': str(entry.get('asana_board_name', '') or '').strip(),
+            'project_gid': str(entry.get('project_gid', '') or '').strip(),
+            'default_section_name': str(entry.get('default_section_name', '') or '').strip(),
+            'gdrive_folder_id': entry.get('gdrive_folder_id') or None,
+        })
+    return cleaned, None
+
+
+def index_shared_accounts_by_name(shared_accounts: Optional[List[Dict]]) -> Dict[str, Dict]:
+    """Normalized-name -> shared account record, for joining a personal
+    portfolio selection against the shared directory's master data."""
+    index: Dict[str, Dict] = {}
+    for acct in shared_accounts or []:
+        name = acct.get('account_name') or acct.get('name')
+        if not name:
+            continue
+        index.setdefault(_normalize_account_name(name), acct)
+    return index
+
+
+def build_my_portfolio_view(personal_config: Optional[Dict], shared_config: Optional[Dict]) -> List[Dict]:
+    """Merges the shared account directory (master data) with this user's
+    personal selection (tier, run days, whether it's in their portfolio at
+    all) into one list for the My Portfolio tab. Every shared account
+    appears, included or not; a personal entry with no matching shared
+    record (not yet synced to the shared directory) still appears too, so
+    an existing selection never silently disappears.
+
+    Accepts a personal entry's legacy singular `run_day` (pre-dating
+    multi-select run days) by folding it into a one-element `run_days`
+    list, so an account-config.json saved before this split still renders
+    correctly until the next save rewrites it in the new shape."""
+    shared_accounts = (shared_config or {}).get('accounts', []) or []
+    personal_accounts = (personal_config or {}).get('accounts', []) or []
+
+    personal_by_name: Dict[str, Dict] = {}
+    for entry in personal_accounts:
+        name = entry.get('account_name') or entry.get('name')
+        if name:
+            personal_by_name[_normalize_account_name(name)] = entry
+
+    def to_row(name: str, shared_entry: Optional[Dict], personal_entry: Optional[Dict]) -> Dict:
+        shared_entry = shared_entry or {}
+        tier = (personal_entry or {}).get('tier', 'primary')
+        run_days = (personal_entry or {}).get('run_days')
+        if run_days is None:
+            legacy_day = (personal_entry or {}).get('run_day')
+            run_days = [legacy_day] if legacy_day else []
+        return {
+            'account_name': name,
+            'included': personal_entry is not None,
+            'tier': tier,
+            'run_days': run_days,
+            'slack_channel_name': shared_entry.get('slack_channel_name', ''),
+            'slack_channel_id': shared_entry.get('slack_channel_id', ''),
+            'asana_board_name': shared_entry.get('asana_board_name', ''),
+            'project_gid': shared_entry.get('project_gid', ''),
+            'default_section_name': shared_entry.get('default_section_name', ''),
+        }
+
+    seen = set()
+    rows = []
+    for shared_entry in shared_accounts:
+        name = shared_entry.get('account_name') or shared_entry.get('name')
+        if not name:
+            continue
+        key = _normalize_account_name(name)
+        seen.add(key)
+        rows.append(to_row(name, shared_entry, personal_by_name.get(key)))
+
+    for key, personal_entry in personal_by_name.items():
+        if key in seen:
+            continue
+        name = personal_entry.get('account_name') or personal_entry.get('name') or 'Unknown'
+        rows.append(to_row(name, None, personal_entry))
+
+    rows.sort(key=lambda r: r['account_name'].lower())
+    return rows
+
+
 def list_available_briefs(refresh_token: str, folder_id: Optional[str] = None,
                            max_briefs: int = DEFAULT_MAX_BRIEFS_TO_LOAD) -> List[str]:
     """List the most recent available brief dates from Google Drive in
@@ -594,7 +781,10 @@ def list_available_briefs(refresh_token: str, folder_id: Optional[str] = None,
         return []
 
 
-_EMPTY_ACCOUNT_CONFIG = {'accounts': [], 'internal_project_gid': '', 'internal_project_name': ''}
+_EMPTY_ACCOUNT_CONFIG = {
+    'accounts': [], 'internal_project_gid': '', 'internal_project_name': '',
+    'internal_default_section_name': '',
+}
 
 
 def read_account_config(refresh_token: str, folder_id: Optional[str] = None) -> Optional[Dict]:
@@ -703,6 +893,127 @@ def write_account_config(config_data: Dict, refresh_token: str,
 
     except Exception as e:
         logger.error('write_account_config: %s', e, exc_info=True)
+        return f'Drive API error: {e}'
+
+
+# The shared account directory lives in a fixed Shared Drive folder, not a
+# per-user Drive folder like account-config.json — every signed-in user
+# reads/writes the same copy, so new accounts and Slack/Asana/Drive detail
+# changes don't have to be re-entered once per teammate. It's a Shared
+# Drive location, so Drive API calls against it need
+# supportsAllDrives/includeItemsFromAllDrives, same as
+# _find_folder_in_shared_drive below.
+SHARED_ACCOUNT_CONFIG_FOLDER_ID = os.environ.get(
+    'SHARED_ACCOUNT_CONFIG_FOLDER_ID', '11tVqloNVJEDtxelvvIKbJQ7ND9hin7oq')
+SHARED_ACCOUNT_CONFIG_FILENAME = 'shared-accounts.json'
+_EMPTY_SHARED_ACCOUNT_CONFIG = {'accounts': []}
+
+
+def read_shared_account_config(refresh_token: str) -> Optional[Dict]:
+    """Read the org-wide shared account directory (master Slack/Asana/Drive
+    details for every known account) from SHARED_ACCOUNT_CONFIG_FOLDER_ID.
+    A missing file is not an error — same convention as read_account_config
+    — it just means nobody has saved the shared directory yet, so an empty
+    default is returned. Returns None only on an actual Drive/auth failure."""
+    if not refresh_token or not SHARED_ACCOUNT_CONFIG_FOLDER_ID:
+        return None
+
+    cache_key = f'shared-accounts:{SHARED_ACCOUNT_CONFIG_FOLDER_ID}'
+    now = time.monotonic()
+    with _cache_lock:
+        cached = _folder_cache.get(cache_key)
+        if cached and cached[1] > now:
+            return cached[0]
+
+    try:
+        drive = _get_drive_service(refresh_token)
+        if not drive:
+            return None
+
+        query = (
+            f"parents='{SHARED_ACCOUNT_CONFIG_FOLDER_ID}' "
+            f"and name='{SHARED_ACCOUNT_CONFIG_FILENAME}' "
+            f"and trashed=false"
+        )
+        results = drive.files().list(
+            q=query, spaces='drive', pageSize=1, fields='files(id)',
+            supportsAllDrives=True, includeItemsFromAllDrives=True,
+        ).execute(num_retries=3)
+        files = results.get('files', [])
+        if not files:
+            logger.info(
+                'read_shared_account_config: %s not found — returning empty config',
+                SHARED_ACCOUNT_CONFIG_FILENAME,
+            )
+            config = dict(_EMPTY_SHARED_ACCOUNT_CONFIG)
+        else:
+            content = drive.files().get_media(
+                fileId=files[0]['id'], supportsAllDrives=True,
+            ).execute(num_retries=3)
+            config = json.loads(content)
+
+        with _cache_lock:
+            _folder_cache[cache_key] = (config, now + _FOLDER_TTL)
+        return config
+
+    except Exception as e:
+        logger.error('read_shared_account_config: %s', e, exc_info=True)
+        return None
+
+
+def write_shared_account_config(config_data: Dict, refresh_token: str) -> Union[bool, str]:
+    """Write the shared account directory back to Drive. Creates
+    shared-accounts.json in SHARED_ACCOUNT_CONFIG_FOLDER_ID if it doesn't
+    exist yet. Returns True on success, or an error string on failure."""
+    if not SHARED_ACCOUNT_CONFIG_FOLDER_ID:
+        return 'No shared account config folder configured'
+    if not refresh_token:
+        return 'No Google refresh token — re-link Google Drive'
+
+    try:
+        from io import BytesIO
+        from googleapiclient.http import MediaIoBaseUpload
+
+        drive = _get_drive_service(refresh_token)
+        if not drive:
+            return 'Could not authenticate with Google Drive — re-link Google Drive'
+
+        query = (
+            f"parents='{SHARED_ACCOUNT_CONFIG_FOLDER_ID}' "
+            f"and name='{SHARED_ACCOUNT_CONFIG_FILENAME}' "
+            f"and trashed=false"
+        )
+        results = drive.files().list(
+            q=query, spaces='drive', pageSize=1, fields='files(id)',
+            supportsAllDrives=True, includeItemsFromAllDrives=True,
+        ).execute(num_retries=3)
+        files = results.get('files', [])
+
+        payload = json.dumps(config_data, indent=2).encode('utf-8')
+        media = MediaIoBaseUpload(BytesIO(payload), mimetype='application/json', resumable=False)
+
+        if not files:
+            file_metadata = {
+                'name': SHARED_ACCOUNT_CONFIG_FILENAME,
+                'parents': [SHARED_ACCOUNT_CONFIG_FOLDER_ID],
+            }
+            drive.files().create(
+                body=file_metadata, media_body=media, fields='id', supportsAllDrives=True,
+            ).execute(num_retries=3)
+        else:
+            drive.files().update(
+                fileId=files[0]['id'], media_body=media, supportsAllDrives=True,
+            ).execute(num_retries=3)
+
+        cache_key = f'shared-accounts:{SHARED_ACCOUNT_CONFIG_FOLDER_ID}'
+        with _cache_lock:
+            _folder_cache.pop(cache_key, None)
+
+        logger.info('write_shared_account_config: saved %s', SHARED_ACCOUNT_CONFIG_FILENAME)
+        return True
+
+    except Exception as e:
+        logger.error('write_shared_account_config: %s', e, exc_info=True)
         return f'Drive API error: {e}'
 
 

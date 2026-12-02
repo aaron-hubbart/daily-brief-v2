@@ -540,6 +540,11 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
 #area-content .ah-customers .cust-pill.primary{background:var(--accent-bg);color:var(--accent-t);}
 #area-content .ah-customers .cust-pill.secondary{background:var(--surface2);color:var(--t2);}
 #area-content .ah-customers .cust-day-tag{font-size:11px;color:var(--t2);}
+#area-content .ah-customers .cust-day-pills{display:flex;gap:4px;flex-wrap:wrap;}
+#area-content .ah-customers .cust-day-pill{display:inline-flex;align-items:center;gap:3px;font-size:10.5px;font-weight:600;padding:3px 7px;border-radius:99px;border:.5px solid var(--border-strong);background:var(--surface);color:var(--t2);cursor:pointer;user-select:none;}
+#area-content .ah-customers .cust-day-pill input{margin:0;}
+#area-content .ah-customers .cust-day-pill.on{background:var(--accent-bg);border-color:var(--accent);color:var(--accent-t);}
+#area-content .ah-customers .cust-day-pill.disabled{opacity:.4;cursor:default;}
 #area-content .ah-customers select,#area-content .ah-customers input[type="text"]{font-family:var(--font);font-size:12px;padding:4px 8px;border:1px solid var(--border-strong);border-radius:var(--r);background:var(--surface);color:var(--t1);}
 #area-content .ah-customers select{cursor:pointer;}
 #area-content .ah-customers .cust-btn{font-size:11px;font-weight:500;padding:4px 10px;border-radius:var(--r);border:.5px solid var(--border-strong);background:var(--surface);color:var(--t2);cursor:pointer;}
@@ -914,7 +919,10 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
 <div class="head">
   <div>
     <h1>Account Health</h1>
-    <div class="sub">Signed in as <span id="account-health-user-email"></span> &middot; <span id="ah-count">Loading&hellip;</span></div>
+    <div class="sub">Signed in as <span id="account-health-user-email"></span> &middot; <span id="ah-count">Loading&hellip;</span> &middot; <span id="ah-updated"></span></div>
+  </div>
+  <div style="display:flex;align-items:center;gap:8px;">
+    <button class="icon-btn" id="ah-refresh-btn" onclick="reloadAccountHealth()">Refresh</button>
   </div>
 </div>
 
@@ -959,19 +967,42 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
 
   <div class="cust-panel">
     <div class="cust-panel-head">
-      <span>Account List</span>
+      <span>My Portfolio Selection</span>
+      <button class="cust-btn save" id="portfolio-save-btn" onclick="savePortfolioSelection()" disabled>Save to Drive</button>
+    </div>
+    <div class="cust-panel-body">
+      <div class="cust-msg" style="margin-bottom:10px">Pick which accounts from the shared directory below belong in your portfolio, your tier, and (for secondary accounts) which day(s) of the week they run. Saved to your own account-config.json.</div>
+      <table>
+        <thead>
+          <tr>
+            <th></th>
+            <th>Account Name</th>
+            <th>Tier</th>
+            <th>Run Days</th>
+          </tr>
+        </thead>
+        <tbody id="portfolio-body">
+          <tr><td colspan="4" class="cust-empty">Loading…</td></tr>
+        </tbody>
+      </table>
+      <div class="cust-msg" id="portfolio-msg"></div>
+    </div>
+  </div>
+
+  <div class="cust-panel" style="margin-top:16px">
+    <div class="cust-panel-head">
+      <span>Shared Account Directory</span>
       <div style="display:flex;gap:8px">
         <button class="cust-btn" id="scan-btn" onclick="scanForAccounts()">Scan for Accounts</button>
         <button class="cust-btn save" id="save-btn" onclick="saveConfig()" disabled>Save to Drive</button>
       </div>
     </div>
     <div class="cust-panel-body">
+      <div class="cust-msg" style="margin-bottom:10px">Master Slack/Asana/Drive details for every known account — shared with everyone who uses this app, not just your own portfolio.</div>
       <table>
         <thead>
           <tr>
             <th>Account Name</th>
-            <th>Tier</th>
-            <th>Run Day</th>
             <th>Slack Channel</th>
             <th>Asana Project</th>
             <th>Default Section</th>
@@ -979,20 +1010,11 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
           </tr>
         </thead>
         <tbody id="acct-body">
-          <tr><td colspan="7" class="cust-empty">Loading…</td></tr>
+          <tr><td colspan="5" class="cust-empty">Loading…</td></tr>
         </tbody>
       </table>
       <div class="cust-add-row">
         <input type="text" id="new-name" placeholder="Account name">
-        <select id="new-tier">
-          <option value="primary">Primary</option>
-          <option value="secondary">Secondary</option>
-        </select>
-        <select id="new-day" disabled>
-          <option value="">—</option>
-          <option>Monday</option><option>Tuesday</option><option>Wednesday</option>
-          <option>Thursday</option><option>Friday</option><option>Saturday</option><option>Sunday</option>
-        </select>
         <input type="text" id="new-slack-name" placeholder="Slack channel name"><input type="text" id="new-slack" placeholder="Slack Channel ID" class="cust-mono">
         <input type="text" id="new-asana-name" placeholder="Asana project name"><input type="text" id="new-gid" placeholder="Asana Project GID" class="cust-mono">
         <input type="text" id="new-section" placeholder="Default section name">
@@ -2396,156 +2418,116 @@ async function saveMaxBriefsToLoad() {
 
 // ── My Portfolio tab (migrated from templates/customers.html, originally
 // relocated onto Account Health, later split out into its own area) ─────
-// load() -> loadCustomersConfig(signal) (collides with Tasks'/Day Plan's/
-// Environments' own bootstrap load()s, and with Account Health's own load()
-// below -- this is the fourth and last bare load() collision). Called from
-// AREAS['my-portfolio'].mount (with the mount signal).
-let CONFIG = null;
-let dirty = false;
+// Split again (see docs/superpowers/specs/ for the My Portfolio design
+// note) into two independently-saved panels, each with its own dirty flag:
+//   - SHARED (api/shared-accounts): the org-wide account directory --
+//     master Slack/Asana/Drive details for every known account, in a
+//     fixed Shared Drive location every signed-in user reads/writes the
+//     same copy of.
+//   - PORTFOLIO (api/my-portfolio, saved via api/customers/config): this
+//     user's own selection of which shared accounts they've included,
+//     their tier, and (for secondary accounts) which day(s) of the week
+//     it runs -- saved to their own per-user account-config.json.
+// Called from AREAS['my-portfolio'].mount (with the mount signal).
+let SHARED = null;
+let sharedDirty = false;
+let PORTFOLIO = null;
+let portfolioDirty = false;
 
 const DAYS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const DAY_ABBR = {Monday:'Mon',Tuesday:'Tue',Wednesday:'Wed',Thursday:'Thu',Friday:'Fri',Saturday:'Sat',Sunday:'Sun'};
 
-async function loadCustomersConfig(signal) {
-  // This markup (and the listeners below) only exist in the live DOM while
-  // My Portfolio is the mounted area -- it lives inside <template
-  // id="tpl-my-portfolio">, not as always-present (if hidden) Settings
-  // modal markup. Bail out silently rather than throwing on a null element if
-  // this runs while My Portfolio is not mounted.
-  const tierEl = document.getElementById('new-tier');
-  if (!tierEl) return;
-
-  // These listener attachments used to run once at top-level script-parse
-  // time, back when this markup was always present (if hidden) in the
-  // Settings modal. Now that it's only cloned into the live DOM fresh on
-  // every Account Health mount, they're re-attached here instead, every
-  // time this loads.
-  tierEl.addEventListener('change', function() {
-    document.getElementById('new-day').disabled = this.value !== 'secondary';
-  });
-  document.getElementById('internal-gid').addEventListener('input', () => markDirty());
-  document.getElementById('internal-name').addEventListener('input', () => markDirty());
-  document.getElementById('internal-section').addEventListener('input', () => markDirty());
-
+async function loadSharedAccounts(signal) {
+  // This markup only exists in the live DOM while My Portfolio is the
+  // mounted area -- it lives inside <template id="tpl-my-portfolio">. Bail
+  // out silently rather than throwing on a null element if this runs while
+  // My Portfolio is not mounted.
+  if (!document.getElementById('acct-body')) return;
   try {
-    const r = await fetch('api/customers/config', {credentials:'include', signal});
+    const r = await fetch('api/shared-accounts', {credentials:'include', signal});
     if (!r.ok) throw new Error((await r.json()).error || r.statusText);
-    CONFIG = await r.json();
-    CONFIG.accounts = (CONFIG.accounts || []).sort((a,b) =>
+    SHARED = await r.json();
+    SHARED.accounts = (SHARED.accounts || []).sort((a,b) =>
       (a.account_name||'').localeCompare(b.account_name||'', undefined, {sensitivity:'base'})
     );
     // Bail if the user navigated away while this fetch was in flight -- the
     // My Portfolio template (and these elements) may already be gone.
     if ((signal && signal.aborted) || !document.getElementById('acct-body')) return;
-    document.getElementById('internal-gid').value = CONFIG.internal_project_gid || '';
-    document.getElementById('internal-name').value = CONFIG.internal_project_name || '';
-    document.getElementById('internal-section').value = CONFIG.internal_default_section_name || '';
-    render();
+    renderShared();
   } catch(e) {
     if (signal && signal.aborted) return; // navigated away mid-fetch — bail out silently
     const body = document.getElementById('acct-body');
     if (body) body.innerHTML =
-      `<tr><td colspan="7" class="cust-empty" style="color:var(--bad-t)">Failed to load: ${e.message}</td></tr>`;
+      `<tr><td colspan="5" class="cust-empty" style="color:var(--bad-t)">Failed to load: ${e.message}</td></tr>`;
   }
 }
 
-function render() {
+function renderShared() {
   const tbody = document.getElementById('acct-body');
-  if (!CONFIG.accounts.length) {
-    tbody.innerHTML = '<tr><td colspan="7" class="cust-empty">No accounts configured</td></tr>';
+  if (!SHARED.accounts.length) {
+    tbody.innerHTML = '<tr><td colspan="5" class="cust-empty">No accounts configured</td></tr>';
     return;
   }
-  const primary = [];
-  const secondary = [];
-  CONFIG.accounts.forEach((a, i) => {
-    const entry = {a, i};
-    if (a.tier === 'secondary') secondary.push(entry);
-    else primary.push(entry);
-  });
-
-  function rowsHtml(entries) {
-    if (!entries.length) return '<tr><td colspan="7" class="cust-empty">None</td></tr>';
-    return entries.map(({a, i}) => `
-      <tr data-idx="${i}">
-        <td class="cust-acct-name">${esc(a.account_name || '')}</td>
-        <td><span class="cust-pill ${a.tier || 'primary'}">${a.tier || 'primary'}</span></td>
-        <td class="cust-day-tag">${a.tier === 'secondary' && a.run_day ? a.run_day : '—'}</td>
-        <td>${a.slack_channel_name ? esc(a.slack_channel_name) : ''}<span class="cust-mono cust-sub">${a.slack_channel_id ? (a.slack_channel_name ? ' ' : '') + esc(a.slack_channel_id) : '—'}</span></td>
-        <td>${a.asana_board_name ? esc(a.asana_board_name) : ''}<span class="cust-mono cust-sub">${a.project_gid ? (a.asana_board_name ? ' ' : '') + esc(a.project_gid) : '—'}</span></td>
-        <td>${a.default_section_name ? esc(a.default_section_name) : '—'}</td>
-        <td class="cust-actions">
-          <button class="cust-btn" onclick="editRow(${i})">Edit</button>
-          <button class="cust-btn danger" onclick="removeRow(${i})">Remove</button>
-        </td>
-      </tr>
-    `).join('');
-  }
-
-  tbody.innerHTML =
-    `<tr class="cust-section-head"><td colspan="7">Primary Accounts (${primary.length})</td></tr>` +
-    rowsHtml(primary) +
-    `<tr class="cust-section-head"><td colspan="7">Secondary Accounts (${secondary.length})</td></tr>` +
-    rowsHtml(secondary);
+  tbody.innerHTML = SHARED.accounts.map((a, i) => `
+    <tr data-idx="${i}">
+      <td class="cust-acct-name">${esc(a.account_name || '')}</td>
+      <td>${a.slack_channel_name ? esc(a.slack_channel_name) : ''}<span class="cust-mono cust-sub">${a.slack_channel_id ? (a.slack_channel_name ? ' ' : '') + esc(a.slack_channel_id) : '—'}</span></td>
+      <td>${a.asana_board_name ? esc(a.asana_board_name) : ''}<span class="cust-mono cust-sub">${a.project_gid ? (a.asana_board_name ? ' ' : '') + esc(a.project_gid) : '—'}</span></td>
+      <td>${a.default_section_name ? esc(a.default_section_name) : '—'}</td>
+      <td class="cust-actions">
+        <button class="cust-btn" onclick="editSharedRow(${i})">Edit</button>
+        <button class="cust-btn danger" onclick="removeSharedRow(${i})">Remove</button>
+      </td>
+    </tr>
+  `).join('');
 }
 
-function editRow(idx) {
-  const a = CONFIG.accounts[idx];
+function editSharedRow(idx) {
+  const a = SHARED.accounts[idx];
   const tbody = document.getElementById('acct-body');
   const tr = tbody.querySelector(`tr[data-idx="${idx}"]`);
-  const secSel = a.tier === 'secondary';
   tr.className = 'editing';
   tr.innerHTML = `
     <td><input type="text" id="e-name" value="${esc(a.account_name||'')}" style="width:100%"></td>
-    <td><select id="e-tier" onchange="document.getElementById('e-day').disabled=this.value!=='secondary'">
-      <option value="primary" ${a.tier!=='secondary'?'selected':''}>Primary</option>
-      <option value="secondary" ${a.tier==='secondary'?'selected':''}>Secondary</option>
-    </select></td>
-    <td><select id="e-day" ${secSel?'':'disabled'}>
-      <option value="">—</option>
-      ${DAYS.map(d=>`<option ${a.run_day===d?'selected':''}>${d}</option>`).join('')}
-    </select></td>
     <td><input type="text" id="e-slack-name" value="${esc(a.slack_channel_name||'')}" placeholder="Channel name" style="width:100%;margin-bottom:4px"><input type="text" id="e-slack" value="${esc(a.slack_channel_id||'')}" placeholder="Channel ID" class="cust-mono" style="width:100%;font-size:10px"></td>
     <td><input type="text" id="e-asana-name" value="${esc(a.asana_board_name||'')}" placeholder="Project name" style="width:100%;margin-bottom:4px"><input type="text" id="e-gid" value="${esc(a.project_gid||'')}" placeholder="Project GID" class="cust-mono" style="width:100%;font-size:10px"></td>
     <td><input type="text" id="e-section" value="${esc(a.default_section_name||'')}" placeholder="Section name" style="width:100%"></td>
     <td class="cust-actions">
-      <button class="cust-btn save" onclick="saveRow(${idx})">OK</button>
-      <button class="cust-btn" onclick="render()">Cancel</button>
+      <button class="cust-btn save" onclick="saveSharedRow(${idx})">OK</button>
+      <button class="cust-btn" onclick="renderShared()">Cancel</button>
     </td>
   `;
 }
 
-function saveRow(idx) {
-  const a = CONFIG.accounts[idx];
+function saveSharedRow(idx) {
+  const a = SHARED.accounts[idx];
   a.account_name = document.getElementById('e-name').value.trim();
-  a.tier = document.getElementById('e-tier').value;
-  a.run_day = a.tier === 'secondary' ? (document.getElementById('e-day').value || null) : null;
   a.slack_channel_name = document.getElementById('e-slack-name').value.trim() || '';
   a.slack_channel_id = document.getElementById('e-slack').value.trim() || '';
   a.asana_board_name = document.getElementById('e-asana-name').value.trim() || '';
   a.project_gid = document.getElementById('e-gid').value.trim() || '';
   a.default_section_name = document.getElementById('e-section').value.trim() || '';
-  CONFIG.accounts.sort((a,b) =>
+  SHARED.accounts.sort((a,b) =>
     (a.account_name||'').localeCompare(b.account_name||'', undefined, {sensitivity:'base'})
   );
-  markDirty();
-  render();
+  markSharedDirty();
+  renderShared();
 }
 
 function addAccount() {
   const name = document.getElementById('new-name').value.trim();
   if (!name) return;
-  const tier = document.getElementById('new-tier').value;
-  const day = tier === 'secondary' ? (document.getElementById('new-day').value || null) : null;
   const slackName = document.getElementById('new-slack-name').value.trim();
   const slack = document.getElementById('new-slack').value.trim();
   const asanaName = document.getElementById('new-asana-name').value.trim();
   const gid = document.getElementById('new-gid').value.trim();
   const sectionName = document.getElementById('new-section').value.trim();
-  CONFIG.accounts.push({
-    account_name: name, tier: tier, run_day: day,
+  SHARED.accounts.push({
+    account_name: name,
     slack_channel_name: slackName, slack_channel_id: slack, supporting_slack_channel_ids: [],
     asana_board_name: asanaName, project_gid: gid, default_section_name: sectionName, gdrive_folder_id: null
   });
-  CONFIG.accounts.sort((a,b) =>
+  SHARED.accounts.sort((a,b) =>
     (a.account_name||'').localeCompare(b.account_name||'', undefined, {sensitivity:'base'})
   );
   document.getElementById('new-name').value = '';
@@ -2554,23 +2536,150 @@ function addAccount() {
   document.getElementById('new-asana-name').value = '';
   document.getElementById('new-gid').value = '';
   document.getElementById('new-section').value = '';
-  markDirty();
-  render();
+  markSharedDirty();
+  renderShared();
 }
 
-function removeRow(idx) {
-  const name = CONFIG.accounts[idx].account_name || 'this account';
-  if (!confirm(`Remove ${name}?`)) return;
-  CONFIG.accounts.splice(idx, 1);
-  markDirty();
-  render();
+function removeSharedRow(idx) {
+  const name = SHARED.accounts[idx].account_name || 'this account';
+  if (!confirm(`Remove ${name} from the shared account directory? This removes it for everyone, not just your own portfolio.`)) return;
+  SHARED.accounts.splice(idx, 1);
+  markSharedDirty();
+  renderShared();
 }
 
-function markDirty() {
-  dirty = true;
+function markSharedDirty() {
+  sharedDirty = true;
   document.getElementById('save-btn').disabled = false;
   document.getElementById('msg').textContent = 'Unsaved changes';
   document.getElementById('msg').className = 'cust-msg';
+}
+
+// ── My Portfolio Selection panel (personal tier/run-days choice) ────────
+
+async function loadMyPortfolio(signal) {
+  if (!document.getElementById('portfolio-body')) return;
+
+  // These listener attachments used to run once at top-level script-parse
+  // time, back when this markup was always present (if hidden) in the
+  // Settings modal. Now that it's only cloned into the live DOM fresh on
+  // every My Portfolio mount, they're re-attached here instead, every time
+  // this loads.
+  document.getElementById('internal-gid').addEventListener('input', () => markPortfolioDirty());
+  document.getElementById('internal-name').addEventListener('input', () => markPortfolioDirty());
+  document.getElementById('internal-section').addEventListener('input', () => markPortfolioDirty());
+
+  try {
+    const r = await fetch('api/my-portfolio', {credentials:'include', signal});
+    if (!r.ok) throw new Error((await r.json()).error || r.statusText);
+    const data = await r.json();
+    if ((signal && signal.aborted) || !document.getElementById('portfolio-body')) return;
+    PORTFOLIO = data.accounts || [];
+    document.getElementById('internal-gid').value = data.internal_project_gid || '';
+    document.getElementById('internal-name').value = data.internal_project_name || '';
+    document.getElementById('internal-section').value = data.internal_default_section_name || '';
+    renderPortfolio();
+  } catch(e) {
+    if (signal && signal.aborted) return;
+    const body = document.getElementById('portfolio-body');
+    if (body) body.innerHTML =
+      `<tr><td colspan="4" class="cust-empty" style="color:var(--bad-t)">Failed to load: ${e.message}</td></tr>`;
+  }
+}
+
+function renderPortfolio() {
+  const tbody = document.getElementById('portfolio-body');
+  if (!PORTFOLIO.length) {
+    tbody.innerHTML = '<tr><td colspan="4" class="cust-empty">No accounts in the shared directory yet — add some in Shared Account Directory below.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = PORTFOLIO.map((a, i) => `
+    <tr data-idx="${i}">
+      <td><input type="checkbox" ${a.included ? 'checked' : ''} onchange="setPortfolioIncluded(${i}, this.checked)"></td>
+      <td class="cust-acct-name">${esc(a.account_name || '')}</td>
+      <td><select ${a.included ? '' : 'disabled'} onchange="setPortfolioTier(${i}, this.value)">
+        <option value="primary" ${a.tier!=='secondary'?'selected':''}>Primary</option>
+        <option value="secondary" ${a.tier==='secondary'?'selected':''}>Secondary</option>
+      </select></td>
+      <td>${dayPillsHtml(i, a)}</td>
+    </tr>
+  `).join('');
+}
+
+function dayPillsHtml(idx, a) {
+  const enabled = a.included && a.tier === 'secondary';
+  const runDays = a.run_days || [];
+  return `<div class="cust-day-pills">${DAYS.map(d => `
+    <label class="cust-day-pill ${enabled && runDays.includes(d) ? 'on' : ''}${enabled ? '' : ' disabled'}">
+      <input type="checkbox" ${enabled ? '' : 'disabled'} ${runDays.includes(d) ? 'checked' : ''} onchange="toggleRunDay(${idx}, '${d}', this.checked)">${DAY_ABBR[d]}
+    </label>
+  `).join('')}</div>`;
+}
+
+function setPortfolioIncluded(idx, included) {
+  PORTFOLIO[idx].included = included;
+  markPortfolioDirty();
+  renderPortfolio();
+}
+
+function setPortfolioTier(idx, tier) {
+  PORTFOLIO[idx].tier = tier;
+  if (tier !== 'secondary') PORTFOLIO[idx].run_days = [];
+  markPortfolioDirty();
+  renderPortfolio();
+}
+
+function toggleRunDay(idx, day, checked) {
+  const a = PORTFOLIO[idx];
+  const set = new Set(a.run_days || []);
+  if (checked) set.add(day); else set.delete(day);
+  a.run_days = DAYS.filter(d => set.has(d));
+  markPortfolioDirty();
+  renderPortfolio();
+}
+
+function markPortfolioDirty() {
+  portfolioDirty = true;
+  document.getElementById('portfolio-save-btn').disabled = false;
+  document.getElementById('portfolio-msg').textContent = 'Unsaved changes';
+  document.getElementById('portfolio-msg').className = 'cust-msg';
+}
+
+async function savePortfolioSelection() {
+  const btn = document.getElementById('portfolio-save-btn');
+  const msg = document.getElementById('portfolio-msg');
+  btn.disabled = true;
+  msg.textContent = 'Saving…';
+  msg.className = 'cust-msg';
+
+  const payload = {
+    accounts: PORTFOLIO.filter(a => a.included).map(a => {
+      const entry = {account_name: a.account_name, tier: a.tier};
+      if (a.tier === 'secondary') entry.run_days = a.run_days || [];
+      return entry;
+    }),
+    internal_project_name: document.getElementById('internal-name').value.trim(),
+    internal_project_gid: document.getElementById('internal-gid').value.trim(),
+    internal_default_section_name: document.getElementById('internal-section').value.trim(),
+  };
+
+  try {
+    const r = await fetch('api/customers/config', {
+      method: 'PUT', credentials: 'include',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    });
+    if (!r.ok) throw new Error((await r.json()).error || r.statusText);
+    portfolioDirty = false;
+    msg.textContent = '';
+    msg.className = 'cust-msg';
+    showToast('Portfolio selection saved to Drive', 'ok', 5000);
+  } catch(e) {
+    msg.textContent = '';
+    msg.className = 'cust-msg';
+    showToast('Save failed: ' + e.message, 'err', 5000);
+    btn.disabled = false;
+  }
 }
 
 function showToast(text, type, duration) {
@@ -2593,21 +2702,17 @@ async function saveConfig() {
   msg.textContent = 'Saving…';
   msg.className = 'cust-msg';
 
-  CONFIG.internal_project_name = document.getElementById('internal-name').value.trim() || '';
-  CONFIG.internal_project_gid = document.getElementById('internal-gid').value.trim() || '';
-  CONFIG.internal_default_section_name = document.getElementById('internal-section').value.trim() || '';
-
   try {
-    const r = await fetch('api/customers/config', {
+    const r = await fetch('api/shared-accounts', {
       method: 'PUT', credentials: 'include',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(CONFIG)
+      body: JSON.stringify({accounts: SHARED.accounts})
     });
     if (!r.ok) throw new Error((await r.json()).error || r.statusText);
-    dirty = false;
+    sharedDirty = false;
     msg.textContent = '';
     msg.className = 'cust-msg';
-    showToast('Configuration saved to Drive', 'ok', 5000);
+    showToast('Shared account directory saved to Drive', 'ok', 5000);
   } catch(e) {
     msg.textContent = '';
     msg.className = 'cust-msg';
@@ -2663,20 +2768,20 @@ function addScannedAccounts() {
     if (!checkbox || !checkbox.checked) return;
     const name = document.getElementById(`scan-name-${i}`).value.trim();
     if (!name) return;
-    CONFIG.accounts.push({
-      account_name: name, tier: 'primary', run_day: null,
+    SHARED.accounts.push({
+      account_name: name,
       slack_channel_name: '', slack_channel_id: '', supporting_slack_channel_ids: [],
       asana_board_name: c.name, project_gid: c.gid, default_section_name: '', gdrive_folder_id: null
     });
     added++;
   });
-  CONFIG.accounts.sort((a,b) =>
+  SHARED.accounts.sort((a,b) =>
     (a.account_name||'').localeCompare(b.account_name||'', undefined, {sensitivity:'base'})
   );
   closeScanModal();
   if (added > 0) {
-    markDirty();
-    render();
+    markSharedDirty();
+    renderShared();
     showToast(`Added ${added} account${added===1?'':'s'} — click "Save to Drive" to persist`, 'ok', 5000);
   }
 }
@@ -2685,8 +2790,9 @@ let KEY_CONTACTS = [];
 let kcDirty = false;
 
 async function loadKeyContacts(signal) {
-  // Same reasoning as loadCustomersConfig above: this markup only exists
-  // while My Portfolio is mounted, so bail out if it is not.
+  // Same reasoning as loadSharedAccounts/loadMyPortfolio above: this
+  // markup only exists while My Portfolio is mounted, so bail out if it
+  // is not.
   if (!document.getElementById('kc-body')) return;
   try {
     const r = await fetch('api/key-contacts', {credentials:'include', signal});
@@ -2775,7 +2881,7 @@ async function saveKeyContacts() {
   }
 }
 
-window.addEventListener('beforeunload', e => { if (dirty || kcDirty || dpcDirty) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', e => { if (sharedDirty || portfolioDirty || kcDirty || dpcDirty) { e.preventDefault(); e.returnValue = ''; } });
 
 // ── Admin tab (migrated from templates/admin.html) ──────────────
 function fmtDate(iso) {
@@ -4697,12 +4803,13 @@ window.addEventListener('beforeunload', e => { if (envDirty) { e.preventDefault(
 // Settings modal's #tab-customers panel) now lives in its own <template
 // id="tpl-my-portfolio">, split out from Account Health so the health-data
 // view and the portfolio/key-contacts config are separate areas. Its own
-// load() -> loadCustomersConfig() rename is covered above, next to its
-// definition; AREAS['my-portfolio'].mount calls loadCustomersConfig and
-// loadKeyContacts together, while AREAS['account-health'].mount calls
-// loadAccountHealth on its own.
+// load() -> loadSharedAccounts()/loadMyPortfolio() split is covered above,
+// next to their definitions; AREAS['my-portfolio'].mount calls both of
+// those and loadKeyContacts together, while AREAS['account-health'].mount
+// calls loadAccountHealth on its own.
 let PAGE_DATA = null;
 let ahKeydownBound = false;
+let ahMountSignal = null;
 
 function todayLocalIso() {
   const d = new Date();
@@ -4886,7 +4993,28 @@ function jumpToCard(accountName) {
   setTimeout(() => card.classList.remove('jump-highlight'), 1600);
 }
 
-async function loadAccountHealth(signal) {
+// Server-side payload is cached for 24h (see api_account_health in
+// app.py) -- "force" bypasses that cache for an explicit Refresh click,
+// everything else (mount, tab switch back) just takes whatever's cached,
+// which is normally instant since it skips the whole Drive fan-out.
+function formatAgo(isoString) {
+  if (!isoString) return '';
+  const ms = Date.now() - new Date(isoString).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return '';
+  const mins = Math.round(ms / 60000);
+  if (mins < 1) return 'updated just now';
+  if (mins < 60) return `updated ${mins}m ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `updated ${hours}h ago`;
+  const days = Math.round(hours / 24);
+  return `updated ${days}d ago`;
+}
+
+function reloadAccountHealth() {
+  if (ahMountSignal) loadAccountHealth(ahMountSignal, true);
+}
+
+async function loadAccountHealth(signal, force = false) {
   document.getElementById('ah-panel-close').addEventListener('click', closePanel);
   document.getElementById('ah-panel-backdrop').addEventListener('click', (e) => {
     if (e.target.id === 'ah-panel-backdrop') closePanel();
@@ -4903,10 +5031,19 @@ async function loadAccountHealth(signal) {
     if (!signal.aborted && emailEl) emailEl.textContent = d.email || '';
   }).catch(() => {});
 
+  const refreshBtn = document.getElementById('ah-refresh-btn');
+  const updatedEl = document.getElementById('ah-updated');
   const body = document.getElementById('ah-body');
-  body.innerHTML = '<div class="empty">Loading&hellip;</div>';
+  // A plain tab-mount shows the cached page (near-instant) under the
+  // existing body rather than flashing "Loading..." over it -- only a
+  // genuinely empty body (first-ever load this session) or an explicit
+  // Refresh click, which does take a real Drive round trip, earns the
+  // loading state.
+  if (force || !PAGE_DATA) body.innerHTML = '<div class="empty">Loading&hellip;</div>';
+  if (refreshBtn) refreshBtn.disabled = true;
   try {
-    const r = await fetch(`api/account-health/${todayLocalIso()}`, {credentials: 'include', signal});
+    const url = `api/account-health/${todayLocalIso()}${force ? '?refresh=1' : ''}`;
+    const r = await fetch(url, {credentials: 'include', signal});
     if (!r.ok) {
       let message = r.statusText;
       try { message = (await r.json()).error || message; } catch (_) { /* non-JSON error body (e.g. a login redirect) */ }
@@ -4915,12 +5052,15 @@ async function loadAccountHealth(signal) {
     const data = await r.json();
     PAGE_DATA = data;
     document.getElementById('ah-count').textContent = `${data.stat_tiles.accounts_count} account(s)`;
+    if (updatedEl) updatedEl.textContent = formatAgo(data.generated_at);
     renderStatTiles(data.stat_tiles);
     renderCallout(data.callout);
     renderGroups(data.groups);
   } catch (e) {
     if (signal.aborted) return; // navigated away mid-fetch — bail out silently
     body.innerHTML = `<div class="empty" style="color:var(--bad-t)">Failed to load: ${escAH(e.message)}</div>`;
+  } finally {
+    if (refreshBtn && !signal.aborted) refreshBtn.disabled = false;
   }
 }
 
@@ -4977,17 +5117,17 @@ const AREAS = {
     },
   },
   'account-health': {
-    mount(signal) { loadAccountHealth(signal); },
+    mount(signal) { ahMountSignal = signal; loadAccountHealth(signal); },
   },
   'my-portfolio': {
     mount(signal) {
-      dirty = false; kcDirty = false;
-      loadCustomersConfig(signal); loadKeyContacts(signal);
+      sharedDirty = false; portfolioDirty = false; kcDirty = false;
+      loadSharedAccounts(signal); loadMyPortfolio(signal); loadKeyContacts(signal);
     },
     canLeave() {
-      if (!dirty && !kcDirty) return true;
-      if (!confirm('You have unsaved changes in Customers or Key Contacts. Discard them and leave?')) return false;
-      dirty = false; kcDirty = false;
+      if (!sharedDirty && !portfolioDirty && !kcDirty) return true;
+      if (!confirm('You have unsaved changes in My Portfolio. Discard them and leave?')) return false;
+      sharedDirty = false; portfolioDirty = false; kcDirty = false;
       return true;
     },
   },
