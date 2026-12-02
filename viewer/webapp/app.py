@@ -43,7 +43,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from functools import wraps
 from pathlib import Path
 
@@ -1360,7 +1360,10 @@ def api_customers_config():
 @app.route('/api/customers/config', methods=['PUT'])
 @login_required
 def api_customers_config_update():
-    """Write updated account-config.json back to Drive."""
+    """Write updated account-config.json back to Drive — this user's own
+    My Portfolio selection (which shared accounts they've included, tier,
+    run days), not the shared account directory's master Slack/Asana/Drive
+    details (see api_shared_accounts_update)."""
     google_token = db.get_google_refresh_token(request.brief_user['id'])
     folder_id = db.get_google_drive_folder_id(request.brief_user['id'])
     if not google_token:
@@ -1368,9 +1371,85 @@ def api_customers_config_update():
     data = request.get_json(silent=True)
     if not data or 'accounts' not in data:
         return jsonify({'error': 'Invalid payload — must include accounts array'}), 400
-    result = gdrive_briefs.write_account_config(data, google_token, folder_id)
+    cleaned, err = gdrive_briefs.validate_portfolio_accounts(data['accounts'])
+    if err:
+        return jsonify({'error': err}), 400
+    payload = {
+        'accounts': cleaned,
+        'internal_project_gid': str(data.get('internal_project_gid', '') or '').strip(),
+        'internal_project_name': str(data.get('internal_project_name', '') or '').strip(),
+        'internal_default_section_name': str(data.get('internal_default_section_name', '') or '').strip(),
+    }
+    result = gdrive_briefs.write_account_config(payload, google_token, folder_id)
     if result is not True:
         msg = result if isinstance(result, str) else 'Failed to write account-config.json'
+        return jsonify({'error': msg}), 500
+    # The account list itself just changed (added/removed/re-tiered) --
+    # the 24h Account Health cache would otherwise keep showing the old
+    # list until it naturally lapses.
+    _account_health_cache_evict(request.brief_user['id'])
+    return jsonify({'ok': True})
+
+
+@app.route('/api/my-portfolio')
+@login_required
+def api_my_portfolio():
+    """Merged view for the My Portfolio tab: every account in the shared
+    directory, joined with this user's own tier/run-days selection from
+    account-config.json. See gdrive_briefs.build_my_portfolio_view."""
+    google_token = db.get_google_refresh_token(request.brief_user['id'])
+    folder_id = db.get_google_drive_folder_id(request.brief_user['id'])
+    if not google_token:
+        return jsonify({'error': 'Google Drive not connected'}), 400
+    personal_config = gdrive_briefs.read_account_config(google_token, folder_id)
+    if personal_config is None:
+        return jsonify({'error': 'Could not read account-config.json'}), 500
+    shared_config = gdrive_briefs.read_shared_account_config(google_token)
+    if shared_config is None:
+        return jsonify({'error': 'Could not read the shared account directory'}), 500
+    rows = gdrive_briefs.build_my_portfolio_view(personal_config, shared_config)
+    return jsonify({
+        'accounts': rows,
+        'internal_project_gid': personal_config.get('internal_project_gid', ''),
+        'internal_project_name': personal_config.get('internal_project_name', ''),
+        'internal_default_section_name': personal_config.get('internal_default_section_name', ''),
+    })
+
+
+@app.route('/api/shared-accounts')
+@login_required
+def api_shared_accounts():
+    """Return the shared account directory — master Slack/Asana/Drive
+    details for every known account. Not scoped to this user's own Drive
+    folder: every signed-in user reads the same Shared Drive file. See
+    gdrive_briefs.read_shared_account_config."""
+    google_token = db.get_google_refresh_token(request.brief_user['id'])
+    if not google_token:
+        return jsonify({'error': 'Google Drive not connected'}), 400
+    config = gdrive_briefs.read_shared_account_config(google_token)
+    if config is None:
+        return jsonify({'error': 'Could not read the shared account directory'}), 500
+    return jsonify(config)
+
+
+@app.route('/api/shared-accounts', methods=['PUT'])
+@login_required
+def api_shared_accounts_update():
+    """Write the shared account directory back to its fixed Shared Drive
+    location. Any signed-in user with write access to that Shared Drive
+    can edit it — it's shared, not scoped to this user's own Drive folder."""
+    google_token = db.get_google_refresh_token(request.brief_user['id'])
+    if not google_token:
+        return jsonify({'error': 'Google Drive not connected'}), 400
+    data = request.get_json(silent=True)
+    if not data or not isinstance(data.get('accounts'), list):
+        return jsonify({'error': 'Invalid payload — must include accounts array'}), 400
+    cleaned, err = gdrive_briefs.validate_shared_accounts(data['accounts'])
+    if err:
+        return jsonify({'error': err}), 400
+    result = gdrive_briefs.write_shared_account_config({'accounts': cleaned}, google_token)
+    if result is not True:
+        msg = result if isinstance(result, str) else 'Failed to write the shared account directory'
         return jsonify({'error': msg}), 500
     return jsonify({'ok': True})
 
@@ -1378,11 +1457,11 @@ def api_customers_config_update():
 @app.route('/api/customers/discover-asana')
 @login_required
 def api_customers_discover_asana():
-    """Returns Asana projects not yet linked to any account, for the
-    Customers tab's "Scan for Accounts" button. Asana-only: this webapp
-    has no Slack or Outlook access, so full multi-source discovery still
-    only happens in the skill's own setup flow
-    (references/first-run-setup.md)."""
+    """Returns Asana projects not yet linked to any account in the shared
+    account directory, for My Portfolio's "Scan for Accounts" button.
+    Asana-only: this webapp has no Slack or Outlook access, so full
+    multi-source discovery still only happens in the skill's own setup
+    flow (references/first-run-setup.md)."""
     google_token = db.get_google_refresh_token(request.brief_user['id'])
     folder_id = db.get_google_drive_folder_id(request.brief_user['id'])
     pat = gdrive_briefs.get_asana_pat_from_config(google_token, folder_id) if google_token else db.get_asana_pat(request.brief_user['id'])
@@ -1391,15 +1470,18 @@ def api_customers_discover_asana():
 
     if not google_token:
         return jsonify({'error': 'Google Drive not connected'}), 400
-    config = gdrive_briefs.read_account_config(google_token, folder_id)
-    if config is None:
+    shared_config = gdrive_briefs.read_shared_account_config(google_token)
+    if shared_config is None:
+        return jsonify({'error': 'Could not read the shared account directory'}), 500
+    personal_config = gdrive_briefs.read_account_config(google_token, folder_id)
+    if personal_config is None:
         return jsonify({'error': 'Could not read account-config.json'}), 500
 
     linked_gids = {
-        a.get('project_gid') for a in config.get('accounts', []) if a.get('project_gid')
+        a.get('project_gid') for a in shared_config.get('accounts', []) if a.get('project_gid')
     }
-    if config.get('internal_project_gid'):
-        linked_gids.add(config['internal_project_gid'])
+    if personal_config.get('internal_project_gid'):
+        linked_gids.add(personal_config['internal_project_gid'])
 
     try:
         candidates = asana_discovery.find_new_projects(_asana_api_get, pat, linked_gids)
@@ -2265,19 +2347,73 @@ def api_day_plan_evening(date_str):
     return jsonify({'available': True, 'html': html})
 
 
-@app.route('/api/account-health/<date_str>')
-@login_required
-def api_account_health(date_str):
-    if not DATE_RE.match(date_str):
-        abort(400)
-    google_token = db.get_google_refresh_token(request.brief_user['id'])
-    folder_id = db.get_google_drive_folder_id(request.brief_user['id'])
-    if not google_token:
-        return jsonify({'error': 'Google Drive not connected'}), 400
+# ── Account Health page cache ────────────────────────────────────────
+# The route's own fan-out (resolve + export every portfolio account's
+# Context Doc from Drive, each up to 3 sequential round trips) is the
+# page's dominant cost, and used to re-run on every single load/tab
+# switch. This caches the assembled payload per user for 24h, with
+# stale-while-revalidate: a request that finds a stale entry gets that
+# payload back immediately (an account's health rarely changes minute to
+# minute) while a background thread recomputes it for the *next*
+# request, so the page is never blocked on today's Drive fetch and is
+# never empty just because the TTL lapsed while the user was looking at
+# it. Same in-memory/per-process precedent as _portfolio_health_cache
+# above (and the same caveat: with gunicorn's 2 workers, each has its own
+# copy, so a request can land on a worker that hasn't warmed its cache
+# yet -- acceptable here since a cold worker still degrades to "compute
+# once and cache for 24h", never back to "always slow").
+_account_health_cache = {}
+_account_health_cache_lock = threading.Lock()
+_account_health_refreshing = set()
+ACCOUNT_HEALTH_CACHE_TTL_SECONDS = 24 * 60 * 60
 
+
+def _account_health_cache_get(user_id):
+    with _account_health_cache_lock:
+        return _account_health_cache.get(user_id)
+
+
+def _account_health_cache_set(user_id, payload):
+    with _account_health_cache_lock:
+        _account_health_cache[user_id] = {
+            'payload': payload,
+            'fresh_until': time.monotonic() + ACCOUNT_HEALTH_CACHE_TTL_SECONDS,
+        }
+
+
+def _account_health_cache_evict(user_id):
+    with _account_health_cache_lock:
+        _account_health_cache.pop(user_id, None)
+
+
+def _account_health_claim_refresh(user_id):
+    """True (and marks user_id as in-flight) the first time this is
+    called for a user since its last release; False if a background
+    refresh for this user is already running. Keeps a burst of
+    near-simultaneous stale page loads (e.g. several tab switches in a
+    row) from spawning N redundant full Drive fan-outs at once."""
+    with _account_health_cache_lock:
+        if user_id in _account_health_refreshing:
+            return False
+        _account_health_refreshing.add(user_id)
+        return True
+
+
+def _account_health_release_refresh(user_id):
+    with _account_health_cache_lock:
+        _account_health_refreshing.discard(user_id)
+
+
+def _compute_account_health_payload(google_token, folder_id, date_str, current_user_name):
+    """The actual Account Health page-model computation: the Drive
+    fan-out across every portfolio account's Context Doc, plus today's
+    brief sections. Returns the jsonify-able payload dict, or None if
+    account-config.json itself can't be read -- the one failure this
+    can't degrade past, since there's no account list left to render
+    placeholder cards for."""
     config = gdrive_briefs.read_account_config(google_token, folder_id)
     if config is None:
-        return jsonify({'error': 'Could not read account-config.json'}), 500
+        return None
 
     # Fetch every account's Context Doc concurrently up front instead of
     # one at a time inside build_page_model's loop -- with dozens of
@@ -2298,7 +2434,7 @@ def api_account_health(date_str):
 
     model = account_health.build_page_model(
         config.get('accounts', []), doc_fetcher,
-        current_user_name=request.brief_user.get('name'),
+        current_user_name=current_user_name,
         today=date.today(),
         recap_action_items_by_name=recap_action_items_by_name,
     )
@@ -2306,11 +2442,65 @@ def api_account_health(date_str):
     callout_items = gdrive_briefs.read_section(date_str, 'portfolio-summary', google_token, folder_id)
     findings = account_health.extract_callout_findings(callout_items)
 
-    return jsonify({
+    return {
         'groups': model['groups'],
         'stat_tiles': model['stat_tiles'],
         'callout': {'findings': findings} if findings else None,
-    })
+        'generated_at': datetime.utcnow().isoformat() + 'Z',
+    }
+
+
+def _account_health_schedule_refresh(user_id, google_token, folder_id, date_str, current_user_name):
+    if not _account_health_claim_refresh(user_id):
+        return
+
+    def run():
+        try:
+            payload = _compute_account_health_payload(google_token, folder_id, date_str, current_user_name)
+            if payload is not None:
+                _account_health_cache_set(user_id, payload)
+        except Exception:
+            logger.warning('account-health background refresh failed for user %s', user_id, exc_info=True)
+        finally:
+            _account_health_release_refresh(user_id)
+
+    threading.Thread(target=run, daemon=True, name=f'account-health-refresh-{user_id}').start()
+
+
+@app.route('/api/account-health/<date_str>')
+@login_required
+def api_account_health(date_str):
+    if not DATE_RE.match(date_str):
+        abort(400)
+    user_id = request.brief_user['id']
+    google_token = db.get_google_refresh_token(user_id)
+    folder_id = db.get_google_drive_folder_id(user_id)
+    if not google_token:
+        return jsonify({'error': 'Google Drive not connected'}), 400
+    current_user_name = request.brief_user.get('name')
+    force = request.args.get('refresh') == '1'
+
+    cached = _account_health_cache_get(user_id)
+    if cached is not None and not force:
+        if time.monotonic() < cached['fresh_until']:
+            return jsonify(cached['payload'])
+        # Stale: serve what we already have right now and recompute in
+        # the background for next time, rather than making this request
+        # wait on the same N-account Drive fan-out that made the page
+        # slow in the first place.
+        _account_health_schedule_refresh(user_id, google_token, folder_id, date_str, current_user_name)
+        return jsonify(cached['payload'])
+
+    payload = _compute_account_health_payload(google_token, folder_id, date_str, current_user_name)
+    if payload is not None:
+        _account_health_cache_set(user_id, payload)
+        return jsonify(payload)
+    if cached is not None:
+        # An explicit refresh (or the first-ever load racing a transient
+        # Drive error) failed -- serve the last good page rather than an
+        # error, per the "always have data available" goal.
+        return jsonify(cached['payload'])
+    return jsonify({'error': 'Could not read account-config.json'}), 500
 
 
 @app.route('/healthz')
