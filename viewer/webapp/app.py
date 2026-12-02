@@ -1388,6 +1388,7 @@ def api_customers_config_update():
     # the 24h Account Health cache would otherwise keep showing the old
     # list until it naturally lapses.
     _account_health_cache_evict(request.brief_user['id'])
+    _context_docs_cache_evict(request.brief_user['id'])
     return jsonify({'ok': True})
 
 
@@ -2404,16 +2405,63 @@ def _account_health_release_refresh(user_id):
         _account_health_refreshing.discard(user_id)
 
 
-def _compute_account_health_payload(google_token, folder_id, date_str, current_user_name):
-    """The actual Account Health page-model computation: the Drive
-    fan-out across every portfolio account's Context Doc, plus today's
-    brief sections. Returns the jsonify-able payload dict, or None if
-    account-config.json itself can't be read -- the one failure this
-    can't degrade past, since there's no account list left to render
-    placeholder cards for."""
+# Shared, cached Context-Docs fetch: the raw Drive fan-out
+# (account-config.json + every portfolio account's Context Doc) behind
+# the Account Health page, and also used directly by the Day Plan page.
+# Same 24h cache shape as _account_health_cache above, but keyed on the
+# raw (config, prefetched_docs) tuple rather than a fully-built page
+# payload, so both pages can share one fetch instead of each running
+# their own full Drive fan-out.
+_context_docs_cache = {}
+_context_docs_cache_lock = threading.Lock()
+_context_docs_refreshing = set()
+CONTEXT_DOCS_CACHE_TTL_SECONDS = 24 * 60 * 60
+
+
+def _context_docs_cache_get(user_id):
+    with _context_docs_cache_lock:
+        return _context_docs_cache.get(user_id)
+
+
+def _context_docs_cache_set(user_id, data):
+    with _context_docs_cache_lock:
+        _context_docs_cache[user_id] = {
+            'data': data,
+            'fresh_until': time.monotonic() + CONTEXT_DOCS_CACHE_TTL_SECONDS,
+        }
+
+
+def _context_docs_cache_evict(user_id):
+    with _context_docs_cache_lock:
+        _context_docs_cache.pop(user_id, None)
+
+
+def _context_docs_claim_refresh(user_id):
+    """True (and marks user_id as in-flight) the first time this is
+    called for a user since its last release; False if a background
+    refresh for this user is already running. Same purpose as
+    _account_health_claim_refresh: keeps a burst of near-simultaneous
+    stale page loads from spawning N redundant full Drive fan-outs."""
+    with _context_docs_cache_lock:
+        if user_id in _context_docs_refreshing:
+            return False
+        _context_docs_refreshing.add(user_id)
+        return True
+
+
+def _context_docs_release_refresh(user_id):
+    with _context_docs_cache_lock:
+        _context_docs_refreshing.discard(user_id)
+
+
+def _fetch_context_docs(google_token, folder_id):
+    """The raw Context-Docs fetch: account-config.json plus every
+    portfolio account's Context Doc, fetched concurrently. Returns
+    (config, prefetched_docs), or (None, None) if account-config.json
+    itself can't be read."""
     config = gdrive_briefs.read_account_config(google_token, folder_id)
     if config is None:
-        return None
+        return None, None
 
     # Fetch every account's Context Doc concurrently up front instead of
     # one at a time inside build_page_model's loop -- with dozens of
@@ -2421,6 +2469,67 @@ def _compute_account_health_payload(google_token, folder_id, date_str, current_u
     # loop was the page's dominant cost.
     account_names = [account_health.resolve_account_name(acct) for acct in config.get('accounts', [])]
     prefetched_docs = gdrive_briefs.read_account_context_docs(google_token, account_names)
+    return config, prefetched_docs
+
+
+def _context_docs_refresh_once(user_id, google_token, folder_id):
+    """Fetches and caches Context Docs for user_id, assuming the caller
+    already holds the refresh claim (via _context_docs_claim_refresh) --
+    releases it in a finally so a Drive hiccup can't permanently wedge
+    this user's refresh-dedup."""
+    try:
+        data = _fetch_context_docs(google_token, folder_id)
+        if data[0] is not None:
+            _context_docs_cache_set(user_id, data)
+    except Exception:
+        logger.warning('context-docs background refresh failed for user %s', user_id, exc_info=True)
+    finally:
+        _context_docs_release_refresh(user_id)
+
+
+def _context_docs_schedule_refresh(user_id, google_token, folder_id):
+    if not _context_docs_claim_refresh(user_id):
+        return
+    threading.Thread(
+        target=_context_docs_refresh_once,
+        args=(user_id, google_token, folder_id),
+        daemon=True,
+        name=f'context-docs-refresh-{user_id}',
+    ).start()
+
+
+def _get_cached_context_docs(user_id, google_token, folder_id, force=False):
+    """Stale-while-revalidate accessor for the shared Context-Docs cache
+    -- same shape as api_account_health's inline cache logic. Fresh hit
+    returns the cached (config, prefetched_docs) tuple; stale hit
+    schedules a background refresh and returns the stale data; miss
+    computes synchronously and caches the result before returning it."""
+    cached = _context_docs_cache_get(user_id)
+    if cached is not None and not force:
+        if time.monotonic() < cached['fresh_until']:
+            return cached['data']
+        _context_docs_schedule_refresh(user_id, google_token, folder_id)
+        return cached['data']
+
+    data = _fetch_context_docs(google_token, folder_id)
+    if data[0] is not None:
+        _context_docs_cache_set(user_id, data)
+        return data
+    if cached is not None:
+        return cached['data']
+    return data
+
+
+def _compute_account_health_payload(google_token, folder_id, date_str, current_user_name, user_id=None):
+    """The actual Account Health page-model computation: the Drive
+    fan-out across every portfolio account's Context Doc, plus today's
+    brief sections. Returns the jsonify-able payload dict, or None if
+    account-config.json itself can't be read -- the one failure this
+    can't degrade past, since there's no account list left to render
+    placeholder cards for."""
+    config, prefetched_docs = _get_cached_context_docs(user_id, google_token, folder_id)
+    if config is None:
+        return None
 
     def doc_fetcher(name):
         return prefetched_docs.get(name)
@@ -2456,7 +2565,7 @@ def _account_health_schedule_refresh(user_id, google_token, folder_id, date_str,
 
     def run():
         try:
-            payload = _compute_account_health_payload(google_token, folder_id, date_str, current_user_name)
+            payload = _compute_account_health_payload(google_token, folder_id, date_str, current_user_name, user_id)
             if payload is not None:
                 _account_health_cache_set(user_id, payload)
         except Exception:
@@ -2491,7 +2600,7 @@ def api_account_health(date_str):
         _account_health_schedule_refresh(user_id, google_token, folder_id, date_str, current_user_name)
         return jsonify(cached['payload'])
 
-    payload = _compute_account_health_payload(google_token, folder_id, date_str, current_user_name)
+    payload = _compute_account_health_payload(google_token, folder_id, date_str, current_user_name, user_id)
     if payload is not None:
         _account_health_cache_set(user_id, payload)
         return jsonify(payload)
