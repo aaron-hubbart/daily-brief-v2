@@ -14,83 +14,64 @@ def _fake_fetch(responses):
 
 def test_returns_projects_not_already_linked():
     fetch_fn = _fake_fetch({
-        '/users/me': {'data': {'workspaces': [{'gid': 'ws1', 'name': 'Camunda'}]}},
-        '/workspaces/ws1/projects': {'data': [
+        '/portfolios/999/items': {'data': [
             {'gid': 'p1', 'name': 'Acme Financial'},
             {'gid': 'p2', 'name': 'Acme Corp'},
         ]},
     })
 
-    result = find_new_projects(fetch_fn, pat='fake-pat', linked_gids={'p1'})
+    result = find_new_projects(fetch_fn, pat='fake-pat', portfolio_gid='999', linked_gids={'p1'})
 
     assert result == [{'gid': 'p2', 'name': 'Acme Corp'}]
 
 
 def test_returns_empty_list_when_all_projects_already_linked():
     fetch_fn = _fake_fetch({
-        '/users/me': {'data': {'workspaces': [{'gid': 'ws1', 'name': 'Camunda'}]}},
-        '/workspaces/ws1/projects': {'data': [
+        '/portfolios/999/items': {'data': [
             {'gid': 'p1', 'name': 'Acme Financial'},
         ]},
     })
 
-    result = find_new_projects(fetch_fn, pat='fake-pat', linked_gids={'p1'})
+    result = find_new_projects(fetch_fn, pat='fake-pat', portfolio_gid='999', linked_gids={'p1'})
 
     assert result == []
 
 
-def test_returns_empty_list_when_user_has_no_workspaces():
+def test_returns_empty_list_when_portfolio_has_no_projects():
     fetch_fn = _fake_fetch({
-        '/users/me': {'data': {'workspaces': []}},
+        '/portfolios/999/items': {'data': []},
     })
 
-    result = find_new_projects(fetch_fn, pat='fake-pat', linked_gids=set())
+    result = find_new_projects(fetch_fn, pat='fake-pat', portfolio_gid='999', linked_gids=set())
 
     assert result == []
 
 
 def test_sorts_results_alphabetically_by_name():
     fetch_fn = _fake_fetch({
-        '/users/me': {'data': {'workspaces': [{'gid': 'ws1', 'name': 'Camunda'}]}},
-        '/workspaces/ws1/projects': {'data': [
+        '/portfolios/999/items': {'data': [
             {'gid': 'p1', 'name': 'Zebra Corp'},
             {'gid': 'p2', 'name': 'Acme Corp'},
         ]},
     })
 
-    result = find_new_projects(fetch_fn, pat='fake-pat', linked_gids=set())
+    result = find_new_projects(fetch_fn, pat='fake-pat', portfolio_gid='999', linked_gids=set())
 
     assert [p['name'] for p in result] == ['Acme Corp', 'Zebra Corp']
 
 
 def test_skips_projects_missing_gid_or_name():
     fetch_fn = _fake_fetch({
-        '/users/me': {'data': {'workspaces': [{'gid': 'ws1', 'name': 'Camunda'}]}},
-        '/workspaces/ws1/projects': {'data': [
+        '/portfolios/999/items': {'data': [
             {'gid': 'p1', 'name': None},
             {'gid': None, 'name': 'No GID Project'},
             {'gid': 'p2', 'name': 'Valid Project'},
         ]},
     })
 
-    result = find_new_projects(fetch_fn, pat='fake-pat', linked_gids=set())
+    result = find_new_projects(fetch_fn, pat='fake-pat', portfolio_gid='999', linked_gids=set())
 
     assert result == [{'gid': 'p2', 'name': 'Valid Project'}]
-
-
-def test_dedupes_across_multiple_workspaces():
-    fetch_fn = _fake_fetch({
-        '/users/me': {'data': {'workspaces': [
-            {'gid': 'ws1', 'name': 'Camunda'},
-            {'gid': 'ws2', 'name': 'Camunda Sandbox'},
-        ]}},
-        '/workspaces/ws1/projects': {'data': [{'gid': 'p1', 'name': 'Acme Corp'}]},
-        '/workspaces/ws2/projects': {'data': [{'gid': 'p1', 'name': 'Acme Corp'}]},
-    })
-
-    result = find_new_projects(fetch_fn, pat='fake-pat', linked_gids=set())
-
-    assert result == [{'gid': 'p1', 'name': 'Acme Corp'}]
 
 
 def test_get_portfolio_project_names_returns_sorted_names():

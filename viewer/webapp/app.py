@@ -1457,11 +1457,12 @@ def api_shared_accounts_update():
 @app.route('/api/customers/discover-asana')
 @login_required
 def api_customers_discover_asana():
-    """Returns Asana projects not yet linked to any account in the shared
-    account directory, for My Portfolio's "Scan for Accounts" button.
-    Asana-only: this webapp has no Slack or Outlook access, so full
-    multi-source discovery still only happens in the skill's own setup
-    flow (references/first-run-setup.md)."""
+    """Returns projects in the Asana Environments portfolio
+    (ENVIRONMENTS_PORTFOLIO_GID) not yet linked to any account in the
+    shared account directory, for My Portfolio's "Scan for Accounts"
+    button. Asana-only: this webapp has no Slack or Outlook access, so
+    full multi-source discovery still only happens in the skill's own
+    setup flow (references/first-run-setup.md)."""
     google_token = db.get_google_refresh_token(request.brief_user['id'])
     folder_id = db.get_google_drive_folder_id(request.brief_user['id'])
     pat = gdrive_briefs.get_asana_pat_from_config(google_token, folder_id) if google_token else db.get_asana_pat(request.brief_user['id'])
@@ -1484,7 +1485,9 @@ def api_customers_discover_asana():
         linked_gids.add(personal_config['internal_project_gid'])
 
     try:
-        candidates = asana_discovery.find_new_projects(_asana_api_get, pat, linked_gids)
+        candidates = asana_discovery.find_new_projects(
+            _asana_api_get, pat, ENVIRONMENTS_PORTFOLIO_GID, linked_gids,
+        )
     except (urllib.error.URLError, json.JSONDecodeError) as e:
         return jsonify({'error': f'Asana lookup failed: {e}'}), 502
 

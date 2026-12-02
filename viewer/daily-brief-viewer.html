@@ -554,6 +554,12 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
 #area-content .ah-customers .cust-btn.save{background:var(--good-bg);border-color:var(--good-t);color:var(--good-t);}
 #area-content .ah-customers .cust-btn:disabled{opacity:.4;cursor:default;}
 #area-content .ah-customers .cust-actions{display:flex;gap:6px;}
+#area-content .ah-customers .cust-toggle-btn,#area-content .ah-customers .cust-remove-btn{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;border:.5px solid var(--border-strong);background:var(--surface);color:var(--t2);font-size:13px;line-height:1;padding:0;cursor:pointer;}
+#area-content .ah-customers .cust-toggle-btn:hover{border-color:var(--accent);color:var(--accent-t);background:var(--accent-bg);}
+#area-content .ah-customers .cust-toggle-btn.added{border-color:var(--good-t);color:var(--good-t);background:var(--good-bg);}
+#area-content .ah-customers .cust-toggle-btn.added:hover{border-color:var(--bad-t);color:var(--bad-t);background:var(--bad-bg);}
+#area-content .ah-customers .cust-toggle-btn:disabled{opacity:.4;cursor:default;}
+#area-content .ah-customers .cust-remove-btn:hover{border-color:var(--bad-t);color:var(--bad-t);background:var(--bad-bg);}
 #area-content .ah-customers .cust-msg{font-size:11.5px;color:var(--t3);margin-top:10px;min-height:1.2em;}
 #area-content .ah-customers .cust-msg.ok{color:var(--good-t);}
 #area-content .ah-customers .cust-msg.err{color:var(--bad-t);}
@@ -971,7 +977,7 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
       <button class="cust-btn save" id="portfolio-save-btn" onclick="savePortfolioSelection()" disabled>Save to Drive</button>
     </div>
     <div class="cust-panel-body">
-      <div class="cust-msg" style="margin-bottom:10px">Pick which accounts from the shared directory below belong in your portfolio, your tier, and (for secondary accounts) which day(s) of the week they run. Saved to your own account-config.json.</div>
+      <div class="cust-msg" style="margin-bottom:10px">Accounts you've added to your portfolio from Enterprise Success Customers below. Set each one's tier and (for secondary accounts) which day(s) of the week they run. Saved to your own account-config.json.</div>
       <table>
         <thead>
           <tr>
@@ -991,17 +997,18 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
 
   <div class="cust-panel" style="margin-top:16px">
     <div class="cust-panel-head">
-      <span>Shared Account Directory</span>
+      <span>Enterprise Success Customers</span>
       <div style="display:flex;gap:8px">
         <button class="cust-btn" id="scan-btn" onclick="scanForAccounts()">Scan for Accounts</button>
         <button class="cust-btn save" id="save-btn" onclick="saveConfig()" disabled>Save to Drive</button>
       </div>
     </div>
     <div class="cust-panel-body">
-      <div class="cust-msg" style="margin-bottom:10px">Master Slack/Asana/Drive details for every known account — shared with everyone who uses this app, not just your own portfolio.</div>
+      <div class="cust-msg" style="margin-bottom:10px">Master Slack/Asana/Drive details for every known account — shared with everyone who uses this app, not just your own portfolio. Click + to add an account to My Portfolio Selection above.</div>
       <table>
         <thead>
           <tr>
+            <th></th>
             <th>Account Name</th>
             <th>Slack Channel</th>
             <th>Asana Project</th>
@@ -1010,7 +1017,7 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
           </tr>
         </thead>
         <tbody id="acct-body">
-          <tr><td colspan="5" class="cust-empty">Loading…</td></tr>
+          <tr><td colspan="6" class="cust-empty">Loading…</td></tr>
         </tbody>
       </table>
       <div class="cust-add-row">
@@ -2458,18 +2465,19 @@ async function loadSharedAccounts(signal) {
     if (signal && signal.aborted) return; // navigated away mid-fetch — bail out silently
     const body = document.getElementById('acct-body');
     if (body) body.innerHTML =
-      `<tr><td colspan="5" class="cust-empty" style="color:var(--bad-t)">Failed to load: ${e.message}</td></tr>`;
+      `<tr><td colspan="6" class="cust-empty" style="color:var(--bad-t)">Failed to load: ${e.message}</td></tr>`;
   }
 }
 
 function renderShared() {
   const tbody = document.getElementById('acct-body');
   if (!SHARED.accounts.length) {
-    tbody.innerHTML = '<tr><td colspan="5" class="cust-empty">No accounts configured</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="cust-empty">No accounts configured</td></tr>';
     return;
   }
   tbody.innerHTML = SHARED.accounts.map((a, i) => `
     <tr data-idx="${i}">
+      <td>${portfolioToggleHtml(i, a.account_name)}</td>
       <td class="cust-acct-name">${esc(a.account_name || '')}</td>
       <td>${a.slack_channel_name ? esc(a.slack_channel_name) : ''}<span class="cust-mono cust-sub">${a.slack_channel_id ? (a.slack_channel_name ? ' ' : '') + esc(a.slack_channel_id) : '—'}</span></td>
       <td>${a.asana_board_name ? esc(a.asana_board_name) : ''}<span class="cust-mono cust-sub">${a.project_gid ? (a.asana_board_name ? ' ' : '') + esc(a.project_gid) : '—'}</span></td>
@@ -2480,6 +2488,40 @@ function renderShared() {
       </td>
     </tr>
   `).join('');
+}
+
+// Renders the + / ✓ button Enterprise Success Customers rows use to add
+// (or, clicking ✓ again, remove) an account from My Portfolio Selection.
+// Disabled until PORTFOLIO has loaded, since inclusion state lives there,
+// not in SHARED -- re-rendered once it arrives (see loadMyPortfolio).
+function portfolioToggleHtml(sharedIdx, accountName) {
+  const idx = findPortfolioIndex(accountName);
+  if (idx === -1) {
+    return '<button class="cust-toggle-btn" disabled title="Loading…">+</button>';
+  }
+  const included = !!PORTFOLIO[idx].included;
+  return `<button class="cust-toggle-btn${included ? ' added' : ''}" onclick="togglePortfolioInclusion(${sharedIdx})" title="${included ? 'Remove from My Portfolio' : 'Add to My Portfolio'}">${included ? '✓' : '+'}</button>`;
+}
+
+function findPortfolioIndex(accountName) {
+  if (!PORTFOLIO) return -1;
+  const key = (accountName || '').trim().toLowerCase();
+  return PORTFOLIO.findIndex(p => (p.account_name || '').trim().toLowerCase() === key);
+}
+
+function togglePortfolioInclusion(sharedIdx) {
+  const idx = findPortfolioIndex(SHARED.accounts[sharedIdx].account_name);
+  if (idx === -1) return; // PORTFOLIO hasn't loaded yet
+  setPortfolioIncluded(idx, !PORTFOLIO[idx].included);
+}
+
+// addAccount()/addScannedAccounts() push straight into SHARED.accounts;
+// without this, a freshly added account's + button would stay stuck in
+// its disabled "Loading…" state (findPortfolioIndex returns -1) until the
+// next full page load re-fetches api/my-portfolio.
+function addPortfolioStub(accountName) {
+  if (!PORTFOLIO || findPortfolioIndex(accountName) !== -1) return;
+  PORTFOLIO.push({account_name: accountName, included: false, tier: 'primary', run_days: []});
 }
 
 function editSharedRow(idx) {
@@ -2530,6 +2572,7 @@ function addAccount() {
   SHARED.accounts.sort((a,b) =>
     (a.account_name||'').localeCompare(b.account_name||'', undefined, {sensitivity:'base'})
   );
+  addPortfolioStub(name);
   document.getElementById('new-name').value = '';
   document.getElementById('new-slack-name').value = '';
   document.getElementById('new-slack').value = '';
@@ -2542,7 +2585,7 @@ function addAccount() {
 
 function removeSharedRow(idx) {
   const name = SHARED.accounts[idx].account_name || 'this account';
-  if (!confirm(`Remove ${name} from the shared account directory? This removes it for everyone, not just your own portfolio.`)) return;
+  if (!confirm(`Remove ${name} from Enterprise Success Customers? This removes it for everyone, not just your own portfolio.`)) return;
   SHARED.accounts.splice(idx, 1);
   markSharedDirty();
   renderShared();
@@ -2578,7 +2621,11 @@ async function loadMyPortfolio(signal) {
     document.getElementById('internal-gid').value = data.internal_project_gid || '';
     document.getElementById('internal-name').value = data.internal_project_name || '';
     document.getElementById('internal-section').value = data.internal_default_section_name || '';
-    renderPortfolio();
+    renderPortfolioSelection();
+    // Enterprise Success Customers may have already rendered its +/✓
+    // buttons as "Loading…" (disabled) before PORTFOLIO arrived -- refresh
+    // them now that inclusion state is known.
+    if (SHARED) renderShared();
   } catch(e) {
     if (signal && signal.aborted) return;
     const body = document.getElementById('portfolio-body');
@@ -2587,17 +2634,30 @@ async function loadMyPortfolio(signal) {
   }
 }
 
-function renderPortfolio() {
+// Named distinctly from the Environments tab's own renderPortfolio()
+// (its "Portfolio" rollup view, further down this file) -- both are top-level
+// functions in this one shared script, and a same-named declaration
+// further down the file silently shadows an earlier one for every
+// caller, not just its own. They collided under the one name
+// "renderPortfolio" until this rename: loadMyPortfolio's call below was
+// actually invoking the Environments tab's version (acting on
+// Environments-only elements like #env-save-btn), throwing
+// "Cannot set properties of null (setting 'disabled')" every time this
+// tab loaded.
+function renderPortfolioSelection() {
   const tbody = document.getElementById('portfolio-body');
-  if (!PORTFOLIO.length) {
-    tbody.innerHTML = '<tr><td colspan="4" class="cust-empty">No accounts in the shared directory yet — add some in Shared Account Directory below.</td></tr>';
+  const included = PORTFOLIO
+    .map((a, i) => ({a, i}))
+    .filter(({a}) => a.included);
+  if (!included.length) {
+    tbody.innerHTML = '<tr><td colspan="4" class="cust-empty">No accounts added yet — click the + next to an account in Enterprise Success Customers below.</td></tr>';
     return;
   }
-  tbody.innerHTML = PORTFOLIO.map((a, i) => `
+  tbody.innerHTML = included.map(({a, i}) => `
     <tr data-idx="${i}">
-      <td><input type="checkbox" ${a.included ? 'checked' : ''} onchange="setPortfolioIncluded(${i}, this.checked)"></td>
+      <td><button class="cust-remove-btn" onclick="setPortfolioIncluded(${i}, false)" title="Remove from My Portfolio">−</button></td>
       <td class="cust-acct-name">${esc(a.account_name || '')}</td>
-      <td><select ${a.included ? '' : 'disabled'} onchange="setPortfolioTier(${i}, this.value)">
+      <td><select onchange="setPortfolioTier(${i}, this.value)">
         <option value="primary" ${a.tier!=='secondary'?'selected':''}>Primary</option>
         <option value="secondary" ${a.tier==='secondary'?'selected':''}>Secondary</option>
       </select></td>
@@ -2607,7 +2667,7 @@ function renderPortfolio() {
 }
 
 function dayPillsHtml(idx, a) {
-  const enabled = a.included && a.tier === 'secondary';
+  const enabled = a.tier === 'secondary';
   const runDays = a.run_days || [];
   return `<div class="cust-day-pills">${DAYS.map(d => `
     <label class="cust-day-pill ${enabled && runDays.includes(d) ? 'on' : ''}${enabled ? '' : ' disabled'}">
@@ -2616,17 +2676,21 @@ function dayPillsHtml(idx, a) {
   `).join('')}</div>`;
 }
 
+// Shared by the + / ✓ toggle in Enterprise Success Customers and the −
+// button in My Portfolio Selection -- both just flip `included` on the
+// same PORTFOLIO entry and re-render both tables.
 function setPortfolioIncluded(idx, included) {
   PORTFOLIO[idx].included = included;
   markPortfolioDirty();
-  renderPortfolio();
+  renderPortfolioSelection();
+  if (SHARED) renderShared();
 }
 
 function setPortfolioTier(idx, tier) {
   PORTFOLIO[idx].tier = tier;
   if (tier !== 'secondary') PORTFOLIO[idx].run_days = [];
   markPortfolioDirty();
-  renderPortfolio();
+  renderPortfolioSelection();
 }
 
 function toggleRunDay(idx, day, checked) {
@@ -2635,7 +2699,7 @@ function toggleRunDay(idx, day, checked) {
   if (checked) set.add(day); else set.delete(day);
   a.run_days = DAYS.filter(d => set.has(d));
   markPortfolioDirty();
-  renderPortfolio();
+  renderPortfolioSelection();
 }
 
 function markPortfolioDirty() {
@@ -2773,6 +2837,7 @@ function addScannedAccounts() {
       slack_channel_name: '', slack_channel_id: '', supporting_slack_channel_ids: [],
       asana_board_name: c.name, project_gid: c.gid, default_section_name: '', gdrive_folder_id: null
     });
+    addPortfolioStub(name);
     added++;
   });
   SHARED.accounts.sort((a,b) =>
