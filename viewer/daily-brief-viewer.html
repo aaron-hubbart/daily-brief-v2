@@ -2578,7 +2578,7 @@ async function loadMyPortfolio(signal) {
     document.getElementById('internal-gid').value = data.internal_project_gid || '';
     document.getElementById('internal-name').value = data.internal_project_name || '';
     document.getElementById('internal-section').value = data.internal_default_section_name || '';
-    renderPortfolio();
+    renderPortfolioSelection();
   } catch(e) {
     if (signal && signal.aborted) return;
     const body = document.getElementById('portfolio-body');
@@ -2587,7 +2587,17 @@ async function loadMyPortfolio(signal) {
   }
 }
 
-function renderPortfolio() {
+// Named distinctly from the Environments tab's own renderPortfolio()
+// (its "Portfolio" rollup view, further down this file) -- both are top-level
+// functions in this one shared script, and a same-named declaration
+// further down the file silently shadows an earlier one for every
+// caller, not just its own. They collided under the one name
+// "renderPortfolio" until this rename: loadMyPortfolio's call below was
+// actually invoking the Environments tab's version (acting on
+// Environments-only elements like #env-save-btn), throwing
+// "Cannot set properties of null (setting 'disabled')" every time this
+// tab loaded.
+function renderPortfolioSelection() {
   const tbody = document.getElementById('portfolio-body');
   if (!PORTFOLIO.length) {
     tbody.innerHTML = '<tr><td colspan="4" class="cust-empty">No accounts in the shared directory yet — add some in Shared Account Directory below.</td></tr>';
@@ -2619,14 +2629,14 @@ function dayPillsHtml(idx, a) {
 function setPortfolioIncluded(idx, included) {
   PORTFOLIO[idx].included = included;
   markPortfolioDirty();
-  renderPortfolio();
+  renderPortfolioSelection();
 }
 
 function setPortfolioTier(idx, tier) {
   PORTFOLIO[idx].tier = tier;
   if (tier !== 'secondary') PORTFOLIO[idx].run_days = [];
   markPortfolioDirty();
-  renderPortfolio();
+  renderPortfolioSelection();
 }
 
 function toggleRunDay(idx, day, checked) {
@@ -2635,7 +2645,7 @@ function toggleRunDay(idx, day, checked) {
   if (checked) set.add(day); else set.delete(day);
   a.run_days = DAYS.filter(d => set.has(d));
   markPortfolioDirty();
-  renderPortfolio();
+  renderPortfolioSelection();
 }
 
 function markPortfolioDirty() {
