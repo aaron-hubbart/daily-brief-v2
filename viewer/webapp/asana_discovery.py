@@ -17,10 +17,14 @@ FetchFn = Callable[[str, str, dict], dict]
 def find_new_projects(
     fetch_fn: FetchFn,
     pat: str,
+    portfolio_gid: str,
     linked_gids: Set[str],
 ) -> List[Dict[str, str]]:
-    """Returns Asana projects visible to this PAT's user that are not
-    already referenced by any account's project_gid in account-config.json.
+    """Returns projects in the given Asana portfolio that are not already
+    referenced by any account's project_gid in account-config.json — the
+    portfolio (the same one Environments uses, see app.py's
+    ENVIRONMENTS_PORTFOLIO_GID) is authoritative for which customers are
+    in scope, so this never scans the PAT user's other Asana workspaces.
 
     fetch_fn must match app.py's _asana_api_get(pat, path, params) -> dict
     signature, returning Asana's raw {"data": ...} JSON shape.
@@ -30,31 +34,12 @@ def find_new_projects(
     _asana_api_get's own urllib.error.URLError / json.JSONDecodeError
     contract) — callers are responsible for catching those.
     """
-    me = fetch_fn(pat, '/users/me', {'opt_fields': 'workspaces.gid,workspaces.name'})
-    workspaces = me.get('data', {}).get('workspaces', [])
-    if not workspaces:
-        return []
-
-    candidates: List[Dict[str, str]] = []
-    seen_gids: Set[str] = set()
-    for workspace in workspaces:
-        workspace_gid = workspace.get('gid')
-        if not workspace_gid:
-            continue
-        projects = fetch_fn(
-            pat, f'/workspaces/{workspace_gid}/projects',
-            {'opt_fields': 'name,gid', 'archived': 'false', 'limit': 100},
-        )
-        for project in projects.get('data', []):
-            gid = project.get('gid')
-            name = project.get('name')
-            if not gid or not name:
-                continue
-            if gid in linked_gids or gid in seen_gids:
-                continue
-            seen_gids.add(gid)
-            candidates.append({'gid': gid, 'name': name})
-
+    items = fetch_fn(pat, f'/portfolios/{portfolio_gid}/items', {'opt_fields': 'name'})
+    candidates = [
+        {'gid': item['gid'], 'name': item['name']}
+        for item in items.get('data', [])
+        if item.get('gid') and item.get('name') and item['gid'] not in linked_gids
+    ]
     candidates.sort(key=lambda p: p['name'].lower())
     return candidates
 
