@@ -1125,7 +1125,7 @@ def index():
 # it: post-login redirect, the Google Drive connect callback, and
 # /logout's post_logout_redirect_uri). Giving these their own endpoint name
 # keeps 'index' unambiguous while still serving the identical shell file.
-@app.route("/<any('environments', 'tasks', 'day-plan', 'account-health'):area>")
+@app.route("/<any('environments', 'tasks', 'day-plan', 'account-health', 'my-portfolio'):area>")
 @login_required
 def area_shell(area):
     return send_from_directory(VIEWER_HTML_DIR, 'daily-brief-viewer.html')
@@ -1336,11 +1336,11 @@ def api_max_briefs_to_load_update():
 @app.route('/customers')
 @login_required
 def customers_page():
-    """Old standalone page, superseded by the Settings > Customers tab in
+    """Old standalone page, superseded by the My Portfolio tab in
     daily-brief-viewer.html (see its "migrated from templates/customers.html"
     comments) -- redirect bookmarks/old links there instead of maintaining
     two separate editors of the same account-config.json/config.json."""
-    return redirect(url_for('area_shell', area='account-health'))
+    return redirect(url_for('area_shell', area='my-portfolio'))
 
 
 @app.route('/api/customers/config')

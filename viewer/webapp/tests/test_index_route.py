@@ -45,3 +45,4 @@ def test_url_for_area_shell_resolves_each_area():
         assert url_for('area_shell', area='tasks') == '/tasks'
         assert url_for('area_shell', area='day-plan') == '/day-plan'
         assert url_for('area_shell', area='account-health') == '/account-health'
+        assert url_for('area_shell', area='my-portfolio') == '/my-portfolio'

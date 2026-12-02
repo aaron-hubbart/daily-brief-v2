@@ -180,18 +180,19 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
 /* ── Sidebar shell ── */
 #shell-body{display:flex;flex:1;min-height:0;}
 #sidebar{display:flex;flex-direction:column;width:168px;flex-shrink:0;gap:4px;padding:.75rem .5rem;background:var(--surface);border-right:1px solid var(--border-strong);}
-.sidebar-item{display:flex;align-items:center;height:34px;padding:0 10px;width:100%;font-family:var(--font);font-size:12.5px;font-weight:500;color:var(--t2);background:none;border:1px solid transparent;border-radius:var(--r);cursor:pointer;text-align:left;white-space:nowrap;transition:background .1s,color .1s;}
+.sidebar-item{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;width:100%;font-family:var(--font);font-size:12.5px;font-weight:500;color:var(--t2);background:none;border:1px solid transparent;border-radius:var(--r);cursor:pointer;text-align:left;white-space:nowrap;transition:background .1s,color .1s;}
 .sidebar-item:hover{background:var(--surface2);color:var(--t1);}
 .sidebar-item.active{border-color:var(--accent);color:var(--t1);}
+.sidebar-icon{flex-shrink:0;width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;}
 #sidebar-settings{margin-top:auto;}
 
 /* Sidebar: collapse to an always-visible icon rail below 640px (same breakpoint as the
    topbar reflow). Must come after the base sidebar rules above so it wins the cascade.
-   Labels are hidden (font-size:0); each item shows its one-letter glyph from data-glyph via ::before. */
+   Only the label (not the icon) is hidden, so the line-art icon alone centers in the rail. */
 @media(max-width:640px){
   #sidebar{width:48px;padding:.75rem .25rem;align-items:center;}
-  .sidebar-item{font-size:0;justify-content:center;padding:0;width:34px;}
-  .sidebar-item::before{content:attr(data-glyph);font-size:14px;font-weight:600;line-height:1;}
+  .sidebar-item{justify-content:center;padding:0;width:34px;gap:0;}
+  .sidebar-label{display:none;}
 }
 #shell-main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;}
 /* Matches .viewer-wrap's own scroll handling above -- without this, long
@@ -456,11 +457,13 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
    close/rows) was renamed together for naming consistency with its already
    ah-prefixed element ids, even though only .panel and .panel-head were a
    genuine collision. The Customers tab's own roster + Key Contacts markup
-   (cut from the Settings modal, see Step 2) is relocated below the health
-   cards; its cust-* rules are duplicated and rescoped under .ah-customers
-   rather than reusing the now-stale #tab-customers selector or bare
-   #area-content selectors, the same choice Day Plan made for its own
-   relocated categories panel (see the .dp-categories note above). */
+   (cut from the Settings modal, see Step 2) now lives in its own My
+   Portfolio area/template rather than under Account Health; its cust-*
+   rules stay rescoped under .ah-customers (shared #area-content styling
+   applies regardless of which template is mounted) rather than reusing the
+   now-stale #tab-customers selector or bare #area-content selectors, the
+   same choice Day Plan made for its own relocated categories panel (see
+   the .dp-categories note above). */
 #area-content .stat-row{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;}
 #area-content .stat{flex:1;min-width:150px;background:var(--surface2);border-radius:var(--r);padding:10px 12px;cursor:pointer;border:1px solid transparent;}
 #area-content .stat:hover{border-color:var(--border-strong);}
@@ -559,12 +562,34 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
 
 <div id="shell-body" style="display:flex;">
   <nav id="sidebar">
-    <button class="sidebar-item active" data-area="brief" data-glyph="B" title="Brief" aria-label="Brief">Brief</button>
-    <button class="sidebar-item" data-area="environments" data-glyph="E" title="Environments" aria-label="Environments">Environments</button>
-    <button class="sidebar-item" data-area="tasks" data-glyph="T" title="Tasks" aria-label="Tasks">Tasks</button>
-    <button class="sidebar-item" data-area="day-plan" data-glyph="D" title="Day Plan" aria-label="Day Plan">Day Plan</button>
-    <button class="sidebar-item" data-area="account-health" data-glyph="A" title="Account Health" aria-label="Account Health">Account Health</button>
-    <button id="sidebar-settings" class="sidebar-item" data-glyph="&#9881;" title="Settings" aria-label="Settings">&#9881; Settings</button>
+    <button class="sidebar-item active" data-area="brief" title="Brief" aria-label="Brief">
+      <svg class="sidebar-icon" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v4h4"/><path d="M8 9h3M8 13h8M8 17h8"/></svg>
+      <span class="sidebar-label">Brief</span>
+    </button>
+    <button class="sidebar-item" data-area="environments" title="Environments" aria-label="Environments">
+      <svg class="sidebar-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="1"/><rect x="3" y="14" width="18" height="6" rx="1"/><path d="M7 7h.01M7 17h.01"/></svg>
+      <span class="sidebar-label">Environments</span>
+    </button>
+    <button class="sidebar-item" data-area="tasks" title="Tasks" aria-label="Tasks">
+      <svg class="sidebar-icon" viewBox="0 0 24 24"><path d="M4 6l1.5 1.5L8 5"/><path d="M4 12l1.5 1.5L8 11"/><path d="M4 18l1.5 1.5L8 17"/><path d="M11 6h9M11 12h9M11 18h9"/></svg>
+      <span class="sidebar-label">Tasks</span>
+    </button>
+    <button class="sidebar-item" data-area="day-plan" title="Day Plan" aria-label="Day Plan">
+      <svg class="sidebar-icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="M8 14h4"/></svg>
+      <span class="sidebar-label">Day Plan</span>
+    </button>
+    <button class="sidebar-item" data-area="account-health" title="Account Health" aria-label="Account Health">
+      <svg class="sidebar-icon" viewBox="0 0 24 24"><path d="M3 12h4l2-7 4 14 2-7h6"/></svg>
+      <span class="sidebar-label">Account Health</span>
+    </button>
+    <button class="sidebar-item" data-area="my-portfolio" title="My Portfolio" aria-label="My Portfolio">
+      <svg class="sidebar-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 13a7.97 7.97 0 0 0 0-2l2-1.2-2-3.4-2.3.9a8.07 8.07 0 0 0-1.7-1l-.3-2.4h-4l-.3 2.4a8.07 8.07 0 0 0-1.7 1l-2.3-.9-2 3.4 2 1.2a7.97 7.97 0 0 0 0 2l-2 1.2 2 3.4 2.3-.9a8.07 8.07 0 0 0 1.7 1l.3 2.4h4l.3-2.4a8.07 8.07 0 0 0 1.7-1l2.3.9 2-3.4-2-1.2z"/></svg>
+      <span class="sidebar-label">My Portfolio</span>
+    </button>
+    <button id="sidebar-settings" class="sidebar-item" title="Settings" aria-label="Settings">
+      <svg class="sidebar-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 13a7.97 7.97 0 0 0 0-2l2-1.2-2-3.4-2.3.9a8.07 8.07 0 0 0-1.7-1l-.3-2.4h-4l-.3 2.4a8.07 8.07 0 0 0-1.7 1l-2.3-.9-2 3.4 2 1.2a7.97 7.97 0 0 0 0 2l-2 1.2 2 3.4 2.3-.9a8.07 8.07 0 0 0 1.7 1l.3 2.4h4l.3-2.4a8.07 8.07 0 0 0 1.7-1l2.3.9 2-3.4-2-1.2z"/></svg>
+      <span class="sidebar-label">Settings</span>
+    </button>
   </nav>
   <div id="shell-main">
 
@@ -908,6 +933,15 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
       <button type="button" class="ah-panel-close" id="ah-panel-close">Close</button>
     </div>
     <div id="ah-panel-rows"></div>
+  </div>
+</div>
+</template>
+
+<template id="tpl-my-portfolio">
+<div class="head">
+  <div>
+    <h1>My Portfolio</h1>
+    <div class="sub">Accounts, Asana/Slack links, and key contacts for your portfolio</div>
   </div>
 </div>
 
@@ -2360,13 +2394,12 @@ async function saveMaxBriefsToLoad() {
   }
 }
 
-// ── Customers tab (migrated from templates/customers.html) ─────
+// ── My Portfolio tab (migrated from templates/customers.html, originally
+// relocated onto Account Health, later split out into its own area) ─────
 // load() -> loadCustomersConfig(signal) (collides with Tasks'/Day Plan's/
-// Environments' own bootstrap load()s, and now also with Account Health's
-// own load() below -- this is the fourth and last bare load() collision;
-// since the roster markup itself is relocated onto the Account Health page
-// below, this is where it ends up living). Called from
-// AREAS['account-health'].mount (with the mount signal).
+// Environments' own bootstrap load()s, and with Account Health's own load()
+// below -- this is the fourth and last bare load() collision). Called from
+// AREAS['my-portfolio'].mount (with the mount signal).
 let CONFIG = null;
 let dirty = false;
 
@@ -2374,10 +2407,10 @@ const DAYS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sun
 
 async function loadCustomersConfig(signal) {
   // This markup (and the listeners below) only exist in the live DOM while
-  // Account Health is the mounted area -- it lives inside <template
-  // id="tpl-account-health"> now, not as always-present (if hidden) Settings
+  // My Portfolio is the mounted area -- it lives inside <template
+  // id="tpl-my-portfolio">, not as always-present (if hidden) Settings
   // modal markup. Bail out silently rather than throwing on a null element if
-  // this runs while Account Health is not mounted.
+  // this runs while My Portfolio is not mounted.
   const tierEl = document.getElementById('new-tier');
   if (!tierEl) return;
 
@@ -2401,7 +2434,7 @@ async function loadCustomersConfig(signal) {
       (a.account_name||'').localeCompare(b.account_name||'', undefined, {sensitivity:'base'})
     );
     // Bail if the user navigated away while this fetch was in flight -- the
-    // Account Health template (and these elements) may already be gone.
+    // My Portfolio template (and these elements) may already be gone.
     if ((signal && signal.aborted) || !document.getElementById('acct-body')) return;
     document.getElementById('internal-gid').value = CONFIG.internal_project_gid || '';
     document.getElementById('internal-name').value = CONFIG.internal_project_name || '';
@@ -2653,7 +2686,7 @@ let kcDirty = false;
 
 async function loadKeyContacts(signal) {
   // Same reasoning as loadCustomersConfig above: this markup only exists
-  // while Account Health is mounted, so bail out if it is not.
+  // while My Portfolio is mounted, so bail out if it is not.
   if (!document.getElementById('kc-body')) return;
   try {
     const r = await fetch('api/key-contacts', {credentials:'include', signal});
@@ -4661,12 +4694,13 @@ window.addEventListener('beforeunload', e => { if (envDirty) { e.preventDefault(
 // way Environments' in-app back-links did.
 //
 // The Customers tab's own roster + Key Contacts markup/JS (cut from the
-// Settings modal's #tab-customers panel, now living in <template
-// id="tpl-account-health"> below the health cards) is relocated onto this
-// page too, per the Account Health task. Its own load() -> loadCustomersConfig()
-// rename is covered above, next to its definition; AREAS['account-health']
-// .mount below calls loadAccountHealth/loadCustomersConfig/loadKeyContacts
-// together so all three sections populate on every visit to this area.
+// Settings modal's #tab-customers panel) now lives in its own <template
+// id="tpl-my-portfolio">, split out from Account Health so the health-data
+// view and the portfolio/key-contacts config are separate areas. Its own
+// load() -> loadCustomersConfig() rename is covered above, next to its
+// definition; AREAS['my-portfolio'].mount calls loadCustomersConfig and
+// loadKeyContacts together, while AREAS['account-health'].mount calls
+// loadAccountHealth on its own.
 let PAGE_DATA = null;
 let ahKeydownBound = false;
 
@@ -4891,9 +4925,10 @@ async function loadAccountHealth(signal) {
 }
 
 // ── Sidebar shell: client-side area router ─────────────────────
-// Brief, Environments, Tasks, Day Plan, and Account Health are all
-// fully-wired areas (Tasks 3-6 migrated each one's real markup/JS into
-// this shell in turn).
+// Brief, Environments, Tasks, Day Plan, Account Health, and My Portfolio
+// are all fully-wired areas (Tasks 3-6 migrated each one's real markup/JS
+// into this shell in turn; My Portfolio was later split out of Account
+// Health's own area).
 let briefLoadedOnce = false;
 const AREAS = {
   brief: {
@@ -4942,9 +4977,12 @@ const AREAS = {
     },
   },
   'account-health': {
+    mount(signal) { loadAccountHealth(signal); },
+  },
+  'my-portfolio': {
     mount(signal) {
       dirty = false; kcDirty = false;
-      loadAccountHealth(signal); loadCustomersConfig(signal); loadKeyContacts(signal);
+      loadCustomersConfig(signal); loadKeyContacts(signal);
     },
     canLeave() {
       if (!dirty && !kcDirty) return true;
@@ -5023,7 +5061,7 @@ function navigateTo(areaSlug, { push = true, query = '' } = {}) {
 // Shared with normalizeAmbiguousPrefixRoot() below, which needs to ask the
 // same "is this segment a recognized area?" question areaFromPathname
 // answers here — kept as one table so the two can't drift apart.
-const AREA_SLUG_MAP = { '': 'brief', 'index.html': 'brief', 'environments': 'environments', 'tasks': 'tasks', 'day-plan': 'day-plan', 'account-health': 'account-health' };
+const AREA_SLUG_MAP = { '': 'brief', 'index.html': 'brief', 'environments': 'environments', 'tasks': 'tasks', 'day-plan': 'day-plan', 'account-health': 'account-health', 'my-portfolio': 'my-portfolio' };
 
 // Matches on the last non-empty path segment rather than the full absolute
 // path, so this still recognizes e.g. "/daily-brief-v2/tasks" as Tasks when
