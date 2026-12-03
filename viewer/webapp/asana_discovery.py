@@ -19,7 +19,7 @@ def find_new_projects(
     pat: str,
     portfolio_gid: str,
     linked_gids: Set[str],
-) -> List[Dict[str, str]]:
+) -> List[Dict[str, Optional[str]]]:
     """Returns projects in the given Asana portfolio that are not already
     referenced by any account's project_gid in account-config.json — the
     portfolio (the same one Environments uses, see app.py's
@@ -29,14 +29,19 @@ def find_new_projects(
     fetch_fn must match app.py's _asana_api_get(pat, path, params) -> dict
     signature, returning Asana's raw {"data": ...} JSON shape.
 
-    Returns a list of {"gid": str, "name": str} dicts, sorted by name.
-    Propagates whatever fetch_fn itself raises on failure (matches
-    _asana_api_get's own urllib.error.URLError / json.JSONDecodeError
-    contract) — callers are responsible for catching those.
+    Returns a list of {"gid", "name", "theater"} dicts, sorted by name —
+    theater comes from the same Asana "Theater" custom field
+    get_portfolio_project_names reads (see _extract_theater), so the
+    Scan for Accounts modal can show each candidate's Region. Propagates
+    whatever fetch_fn itself raises on failure (matches _asana_api_get's
+    own urllib.error.URLError / json.JSONDecodeError contract) — callers
+    are responsible for catching those.
     """
-    items = fetch_fn(pat, f'/portfolios/{portfolio_gid}/items', {'opt_fields': 'name'})
+    items = fetch_fn(pat, f'/portfolios/{portfolio_gid}/items', {
+        'opt_fields': 'name,custom_fields.name,custom_fields.display_value',
+    })
     candidates = [
-        {'gid': item['gid'], 'name': item['name']}
+        {'gid': item['gid'], 'name': item['name'], 'theater': _extract_theater(item)}
         for item in items.get('data', [])
         if item.get('gid') and item.get('name') and item['gid'] not in linked_gids
     ]
