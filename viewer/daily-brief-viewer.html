@@ -226,6 +226,9 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
 #scan-modal .cust-btn{font-size:11px;font-weight:500;padding:4px 10px;border-radius:var(--r);border:.5px solid var(--border-strong);background:var(--surface);color:var(--t2);cursor:pointer;}
 #scan-modal .cust-btn:hover{filter:brightness(.95);}
 #scan-modal .cust-btn.primary{background:var(--accent-bg);border-color:var(--accent);color:var(--accent-t);}
+.cust-scan-filter{display:flex;align-items:center;gap:10px;padding:0 0 10px;}
+.cust-scan-filter label{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--t2);}
+.cust-scan-filter select{font-family:var(--font);font-size:12px;padding:3px 6px;border:1px solid var(--border-strong);border-radius:var(--r);background:var(--surface);color:var(--t1);}
 .cust-scan-head{display:flex;align-items:center;gap:10px;padding:0 0 6px;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--t3);border-bottom:1px solid var(--border-strong);}
 .cust-scan-head .cust-scan-check-sp{width:13px;flex:0 0 auto;}
 .cust-scan-head .cust-scan-name-sp{flex:1;}
@@ -2797,12 +2800,14 @@ function esc(s) { const d = document.createElement('div'); d.textContent = s; re
 function escAttr(s) { return esc(s).replace(/"/g, '&quot;'); }
 
 let SCAN_CANDIDATES = [];
+let SCAN_REGION_FILTER = 'all';
 
 async function scanForAccounts() {
   const modal = document.getElementById('scan-modal');
   const body = document.getElementById('scan-body');
   modal.style.display = 'flex';
   body.innerHTML = '<div class="cust-empty">Scanning Asana…</div>';
+  SCAN_REGION_FILTER = 'all';
   try {
     const r = await fetch('api/customers/discover-asana', {credentials:'include'});
     if (!r.ok) throw new Error((await r.json()).error || r.statusText);
@@ -2819,23 +2824,58 @@ async function scanForAccounts() {
   }
 }
 
+function setScanRegionFilter(value) {
+  SCAN_REGION_FILTER = value;
+  renderScanResults();
+}
+
+function filteredScanCandidates() {
+  return SCAN_CANDIDATES
+    .map((c, i) => ({...c, _idx: i}))
+    .filter(c => SCAN_REGION_FILTER === 'all' || c.theater === SCAN_REGION_FILTER);
+}
+
+function selectAllFilteredScanResults() {
+  filteredScanCandidates().forEach(c => {
+    const checkbox = document.getElementById(`scan-check-${c._idx}`);
+    if (checkbox) checkbox.checked = true;
+  });
+}
+
 function renderScanResults() {
   const body = document.getElementById('scan-body');
   if (!SCAN_CANDIDATES.length) {
     body.innerHTML = '<div class="cust-empty">No new Asana projects found — everything visible to your Asana account is already linked. Note: this only scans Asana; use the skill\'s "find new accounts" to also scan Slack and email.</div>';
     return;
   }
-  body.innerHTML = `
+  const regions = [...new Set(SCAN_CANDIDATES.map(c => c.theater).filter(Boolean))].sort();
+  const filterBar = `
+    <div class="cust-scan-filter">
+      <label>Region
+        <select id="scan-region-filter" onchange="setScanRegionFilter(this.value)">
+          <option value="all"${SCAN_REGION_FILTER === 'all' ? ' selected' : ''}>All Regions</option>
+          ${regions.map(r => `<option value="${escAttr(r)}"${SCAN_REGION_FILTER === r ? ' selected' : ''}>${esc(r)}</option>`).join('')}
+        </select>
+      </label>
+      <button type="button" class="cust-btn" onclick="selectAllFilteredScanResults()">Select All</button>
+    </div>
+  `;
+  const filtered = filteredScanCandidates();
+  if (!filtered.length) {
+    body.innerHTML = filterBar + '<div class="cust-empty">No discovered accounts match this region.</div>';
+    return;
+  }
+  body.innerHTML = filterBar + `
     <div class="cust-scan-head">
       <span class="cust-scan-check-sp"></span>
       <span class="cust-scan-name-sp">Account Name</span>
       <span class="cust-scan-region-sp">Region</span>
       <span class="cust-scan-gid-sp">GID</span>
     </div>
-  ` + SCAN_CANDIDATES.map((c, i) => `
+  ` + filtered.map(c => `
     <div class="cust-scan-row">
-      <input type="checkbox" id="scan-check-${i}">
-      <input type="text" id="scan-name-${i}" value="${escAttr(c.name)}" placeholder="Account name">
+      <input type="checkbox" id="scan-check-${c._idx}">
+      <input type="text" id="scan-name-${c._idx}" value="${escAttr(c.name)}" placeholder="Account name">
       <span class="cust-scan-region">${c.theater ? esc(c.theater) : '—'}</span>
       <span class="cust-mono cust-sub">${esc(c.gid)}</span>
     </div>

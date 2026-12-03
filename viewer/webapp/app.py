@@ -1483,10 +1483,13 @@ def api_customers_discover_asana():
     }
     if personal_config.get('internal_project_gid'):
         linked_gids.add(personal_config['internal_project_gid'])
+    linked_names = {
+        a.get('account_name') for a in shared_config.get('accounts', []) if a.get('account_name')
+    }
 
     try:
         candidates = asana_discovery.find_new_projects(
-            _asana_api_get, pat, ENVIRONMENTS_PORTFOLIO_GID, linked_gids,
+            _asana_api_get, pat, ENVIRONMENTS_PORTFOLIO_GID, linked_gids, linked_names,
         )
     except (urllib.error.URLError, json.JSONDecodeError) as e:
         return jsonify({'error': f'Asana lookup failed: {e}'}), 502
