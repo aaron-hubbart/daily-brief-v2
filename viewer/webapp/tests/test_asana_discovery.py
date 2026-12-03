@@ -22,7 +22,7 @@ def test_returns_projects_not_already_linked():
 
     result = find_new_projects(fetch_fn, pat='fake-pat', portfolio_gid='999', linked_gids={'p1'})
 
-    assert result == [{'gid': 'p2', 'name': 'Acme Corp'}]
+    assert result == [{'gid': 'p2', 'name': 'Acme Corp', 'theater': None}]
 
 
 def test_returns_empty_list_when_all_projects_already_linked():
@@ -71,7 +71,22 @@ def test_skips_projects_missing_gid_or_name():
 
     result = find_new_projects(fetch_fn, pat='fake-pat', portfolio_gid='999', linked_gids=set())
 
-    assert result == [{'gid': 'p2', 'name': 'Valid Project'}]
+    assert result == [{'gid': 'p2', 'name': 'Valid Project', 'theater': None}]
+
+
+def test_extracts_theater_custom_field():
+    fetch_fn = _fake_fetch({
+        '/portfolios/999/items': {'data': [
+            {'gid': 'p1', 'name': 'Acme Corp', 'custom_fields': [
+                {'name': 'Priority', 'display_value': 'High'},
+                {'name': 'Theater', 'display_value': 'AMER'},
+            ]},
+        ]},
+    })
+
+    result = find_new_projects(fetch_fn, pat='fake-pat', portfolio_gid='999', linked_gids=set())
+
+    assert result == [{'gid': 'p1', 'name': 'Acme Corp', 'theater': 'AMER'}]
 
 
 def test_get_portfolio_project_names_returns_sorted_names():

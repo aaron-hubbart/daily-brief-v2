@@ -223,9 +223,17 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
 #scan-modal .cust-modal-head{padding:12px 16px;background:var(--surface2);font-weight:600;font-size:13px;display:flex;justify-content:space-between;align-items:center;color:var(--t1);}
 #scan-modal .cust-modal-body{padding:14px 16px;overflow-y:auto;flex:1;}
 #scan-modal .cust-modal-foot{padding:12px 16px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px;}
+#scan-modal .cust-btn{font-size:11px;font-weight:500;padding:4px 10px;border-radius:var(--r);border:.5px solid var(--border-strong);background:var(--surface);color:var(--t2);cursor:pointer;}
+#scan-modal .cust-btn:hover{filter:brightness(.95);}
+#scan-modal .cust-btn.primary{background:var(--accent-bg);border-color:var(--accent);color:var(--accent-t);}
+.cust-scan-head{display:flex;align-items:center;gap:10px;padding:0 0 6px;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--t3);border-bottom:1px solid var(--border-strong);}
+.cust-scan-head .cust-scan-check-sp{width:13px;flex:0 0 auto;}
+.cust-scan-head .cust-scan-name-sp{flex:1;}
+.cust-scan-head .cust-scan-gid-sp{width:110px;flex:0 0 auto;}
 .cust-scan-row{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:.5px solid var(--border);}
 .cust-scan-row input[type="text"]{flex:1;font-family:var(--font);font-size:12px;padding:4px 8px;border:1px solid var(--border-strong);border-radius:var(--r);background:var(--surface);color:var(--t1);}
-.cust-scan-row .cust-mono{white-space:nowrap;font-family:var(--mono);font-size:11px;color:var(--t3);}
+.cust-scan-row .cust-scan-region,.cust-scan-head .cust-scan-region-sp{width:48px;flex:0 0 auto;font-size:11px;color:var(--t2);text-align:center;}
+.cust-scan-row .cust-mono{white-space:nowrap;font-family:var(--mono);font-size:11px;color:var(--t3);width:110px;flex:0 0 auto;}
 
 /* ── Admin tab (migrated from templates/admin.html) ── */
 #tab-admin .adm-panel{border:1px solid var(--border);border-radius:var(--r);background:var(--surface);margin-bottom:16px;overflow:hidden;}
@@ -2799,7 +2807,12 @@ async function scanForAccounts() {
     const r = await fetch('api/customers/discover-asana', {credentials:'include'});
     if (!r.ok) throw new Error((await r.json()).error || r.statusText);
     const data = await r.json();
-    SCAN_CANDIDATES = data.candidates || [];
+    // The backend already excludes accounts linked in the last-saved
+    // shared directory; this also drops ones added (but maybe not yet
+    // saved to Drive) earlier in this same session, e.g. from a previous
+    // Scan for Accounts pass, so they don't keep reappearing here.
+    const linkedGids = new Set((SHARED?.accounts || []).map(a => a.project_gid).filter(Boolean));
+    SCAN_CANDIDATES = (data.candidates || []).filter(c => !linkedGids.has(c.gid));
     renderScanResults();
   } catch(e) {
     body.innerHTML = `<div class="cust-empty" style="color:var(--bad-t)">${esc(e.message)}</div>`;
@@ -2812,10 +2825,18 @@ function renderScanResults() {
     body.innerHTML = '<div class="cust-empty">No new Asana projects found — everything visible to your Asana account is already linked. Note: this only scans Asana; use the skill\'s "find new accounts" to also scan Slack and email.</div>';
     return;
   }
-  body.innerHTML = SCAN_CANDIDATES.map((c, i) => `
+  body.innerHTML = `
+    <div class="cust-scan-head">
+      <span class="cust-scan-check-sp"></span>
+      <span class="cust-scan-name-sp">Account Name</span>
+      <span class="cust-scan-region-sp">Region</span>
+      <span class="cust-scan-gid-sp">GID</span>
+    </div>
+  ` + SCAN_CANDIDATES.map((c, i) => `
     <div class="cust-scan-row">
       <input type="checkbox" id="scan-check-${i}">
       <input type="text" id="scan-name-${i}" value="${escAttr(c.name)}" placeholder="Account name">
+      <span class="cust-scan-region">${c.theater ? esc(c.theater) : '—'}</span>
       <span class="cust-mono cust-sub">${esc(c.gid)}</span>
     </div>
   `).join('');
