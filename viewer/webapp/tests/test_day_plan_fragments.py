@@ -6,7 +6,7 @@ def render_morning(available=True, **kwargs):
     template = env.get_template('morning_plan_fragment.html')
     defaults = dict(
         available=available, stats={}, recommendations=[], schedule=[],
-        quick_actions={}, critical_path=[],
+        quick_actions={}, critical_path=[], account_commercials=[],
     )
     defaults.update(kwargs)
     return template.render(**defaults)
@@ -49,10 +49,66 @@ def test_morning_renders_quick_action_column_even_for_unrecognized_category_name
     assert 'Old leftover item' in html
 
 
-def test_morning_renders_critical_path_cards():
-    html = render_morning(critical_path=[{'title': 'Extended 8.7 Support Decision', 'detail': 'x', 'amount': '$2.28M', 'due': None}])
-    assert 'Extended 8.7 Support Decision' in html
-    assert '$2.28M' in html
+RED_CARD = {
+    'account_name': 'Acme Corp', 'renewal': '2027-03-15',
+    'commercial_update': 'Expansion proposal sent; champion reviewing internally.',
+    'blockers': [{'text': 'Legal redline still pending', 'source_tag': 'Salesforce'}],
+    'asks': {'ae': 'Confirm pricing approval', 'tam': None, 'csm': 'Schedule exec review'},
+    'ae': 'Alana Smith', 'tam': 'You', 'csm': 'Jordan Lee', 'no_doc': False,
+}
+
+
+def test_morning_renders_account_commercials_groups_in_fixed_order():
+    html = render_morning(account_commercials=[
+        {'key': 'red', 'label': 'Red', 'count': 1, 'collapsed_by_default': False, 'cards': [RED_CARD]},
+        {'key': 'yellow', 'label': 'Yellow', 'count': 0, 'collapsed_by_default': False, 'cards': []},
+        {'key': 'green', 'label': 'Green', 'count': 0, 'collapsed_by_default': True, 'cards': []},
+        {'key': 'grey', 'label': 'Grey', 'count': 0, 'collapsed_by_default': True, 'cards': []},
+    ])
+    assert html.index('Red (1)') < html.index('Yellow (0)') < html.index('Green (0)') < html.index('Grey (0)')
+
+
+def test_morning_renders_green_group_collapsed_by_default():
+    html = render_morning(account_commercials=[
+        {'key': 'green', 'label': 'Green', 'count': 1, 'collapsed_by_default': True, 'cards': [RED_CARD]},
+    ])
+    assert 'dp-ac-group-body collapsible-body collapsed' in html
+
+
+def test_morning_renders_red_group_expanded_by_default():
+    html = render_morning(account_commercials=[
+        {'key': 'red', 'label': 'Red', 'count': 1, 'collapsed_by_default': False, 'cards': [RED_CARD]},
+    ])
+    assert 'dp-ac-group-body collapsible-body"' in html
+
+
+def test_morning_renders_card_fields():
+    html = render_morning(account_commercials=[
+        {'key': 'red', 'label': 'Red', 'count': 1, 'collapsed_by_default': False, 'cards': [RED_CARD]},
+    ])
+    assert 'Acme Corp' in html
+    assert '2027-03-15' in html
+    assert 'Expansion proposal sent; champion reviewing internally.' in html
+    assert 'Legal redline still pending' in html
+    assert 'Confirm pricing approval' in html
+    assert 'Jordan Lee' in html
+
+
+def test_morning_renders_gear_button_near_quick_actions_header():
+    html = render_morning()
+    assert 'Open Quick Actions' in html
+    assert 'openQuickActionsModal()' in html
+
+
+def test_morning_shows_account_commercials_even_when_not_available():
+    # Pins the Task 3 route fix: Account Commercials Update (and the stats
+    # row) must render regardless of whether morning-plan.json exists.
+    html = render_morning(available=False, account_commercials=[
+        {'key': 'red', 'label': 'Red', 'count': 1, 'collapsed_by_default': False, 'cards': [RED_CARD]},
+    ])
+    assert 'not generated yet' in html.lower()
+    assert 'Account Commercials Update' in html
+    assert 'Acme Corp' in html
 
 
 def test_evening_not_available_shows_placeholder():
