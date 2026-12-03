@@ -2330,14 +2330,32 @@ def api_day_plan_morning(date_str):
         data or {}, dict_fields=('stats', 'quick_actions'),
         list_fields=('recommendations', 'schedule', 'critical_path'),
     )
-    config, prefetched_docs = _get_cached_context_docs(request.brief_user['id'], google_token, folder_id)
-    account_commercials_groups = (
-        account_commercials.build_commercials_model(
-            config.get('accounts', []), lambda name: (prefetched_docs or {}).get(name),
-            current_user_name=request.brief_user.get('name'), today=date.today(),
-        ) if config is not None else []
-    )
-    kwargs['stats'] = _day_plan_stats_override(kwargs['stats'], account_commercials_groups)
+    # Account Commercials must never take down the rest of the morning view
+    # (which has no Drive dependency of its own), and "couldn't load" must
+    # read differently from a genuinely empty portfolio: on either failure
+    # the stat tile shows '—' instead of a misleading 0.
+    account_commercials_groups = []
+    commercials_loaded = False
+    try:
+        config, prefetched_docs = _get_cached_context_docs(request.brief_user['id'], google_token, folder_id)
+        if config is None:
+            logger.warning('day-plan morning: account-config.json unreadable for user %s', request.brief_user['id'])
+        else:
+            # date.today() on purpose: tiers reflect *current* commercial
+            # state, not the state as of the viewed (possibly past) date.
+            account_commercials_groups = account_commercials.build_commercials_model(
+                config.get('accounts', []), lambda name: (prefetched_docs or {}).get(name),
+                current_user_name=request.brief_user.get('name'), today=date.today(),
+            )
+            commercials_loaded = True
+    except Exception:
+        logger.warning('day-plan morning: account commercials failed for user %s',
+                       request.brief_user['id'], exc_info=True)
+        account_commercials_groups = []
+    if commercials_loaded:
+        kwargs['stats'] = _day_plan_stats_override(kwargs['stats'], account_commercials_groups)
+    else:
+        kwargs['stats'] = {**kwargs['stats'], 'accounts_needing_attention': '—'}
     kwargs['account_commercials'] = account_commercials_groups
     html = render_template('morning_plan_fragment.html', available=available, **kwargs)
     return jsonify({'available': available, 'html': html})
@@ -2536,14 +2554,20 @@ def _get_cached_context_docs(user_id, google_token, folder_id, force=False):
     return data
 
 
-def _compute_account_health_payload(google_token, folder_id, date_str, current_user_name, user_id=None):
+def _compute_account_health_payload(google_token, folder_id, date_str, current_user_name, user_id=None, force: bool = False):
     """The actual Account Health page-model computation: the Drive
     fan-out across every portfolio account's Context Doc, plus today's
     brief sections. Returns the jsonify-able payload dict, or None if
     account-config.json itself can't be read -- the one failure this
     can't degrade past, since there's no account list left to render
-    placeholder cards for."""
-    config, prefetched_docs = _get_cached_context_docs(user_id, google_token, folder_id)
+    placeholder cards for.
+
+    force=True bypasses the shared Context-Docs cache's fresh/stale
+    short-circuit and pulls from Drive -- used by an explicit ?refresh=1
+    and by Account Health's own background refresh (so its 24h window
+    always starts from a real Drive pull, never a near-stale shared
+    cache entry that would compound toward ~48h)."""
+    config, prefetched_docs = _get_cached_context_docs(user_id, google_token, folder_id, force=force)
     if config is None:
         return None
 
@@ -2581,7 +2605,13 @@ def _account_health_schedule_refresh(user_id, google_token, folder_id, date_str,
 
     def run():
         try:
-            payload = _compute_account_health_payload(google_token, folder_id, date_str, current_user_name, user_id)
+            # force=True: this background rebuild resets Account Health's
+            # own 24h freshness window, so it must start from a real Drive
+            # pull rather than inheriting a possibly-stale shared
+            # Context-Docs entry (which would compound toward ~48h).
+            payload = _compute_account_health_payload(
+                google_token, folder_id, date_str, current_user_name, user_id, force=True,
+            )
             if payload is not None:
                 _account_health_cache_set(user_id, payload)
         except Exception:
@@ -2616,7 +2646,9 @@ def api_account_health(date_str):
         _account_health_schedule_refresh(user_id, google_token, folder_id, date_str, current_user_name)
         return jsonify(cached['payload'])
 
-    payload = _compute_account_health_payload(google_token, folder_id, date_str, current_user_name, user_id)
+    payload = _compute_account_health_payload(
+        google_token, folder_id, date_str, current_user_name, user_id, force=force,
+    )
     if payload is not None:
         _account_health_cache_set(user_id, payload)
         return jsonify(payload)
