@@ -357,32 +357,33 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
 #area-content .dp-wins ul,#area-content .dp-blocking ul{list-style:none;font-size:12.5px;}
 #area-content .dp-wins li,#area-content .dp-blocking li{padding:3px 0;}
 
-/* Day Planning categories panel — relocated here from the Settings modal's
-   #tab-day-planning tab (see the removed #tab-customers,#tab-day-planning
-   cust-* rules above, now #tab-customers-only). Scoped to .dp-categories
-   rather than bare #area-content selectors so a future area that happens
-   to reuse table/cust-btn/cust-msg generically won't fight this one. */
-#area-content .dp-categories-head{display:flex;justify-content:space-between;align-items:center;margin:20px 0 8px;}
-#area-content .dp-categories-head h2{font-size:14.5px;font-weight:600;}
-#area-content .dp-categories table{width:100%;border-collapse:collapse;font-size:12.5px;}
-#area-content .dp-categories th{text-align:left;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--t3);padding:6px 8px;border-bottom:1px solid var(--border-strong);}
-#area-content .dp-categories td{padding:7px 8px;border-bottom:.5px solid var(--border);vertical-align:middle;}
-#area-content .dp-categories tr:last-child td{border-bottom:none;}
-#area-content .dp-categories tr.editing td{background:var(--accent-bg);}
-#area-content .dp-categories input[type="text"]{font-family:var(--font);font-size:12px;padding:4px 8px;border:1px solid var(--border-strong);border-radius:var(--r);background:var(--surface);color:var(--t1);}
-#area-content .dp-categories .cust-btn{font-size:11px;font-weight:500;padding:4px 10px;border-radius:var(--r);border:.5px solid var(--border-strong);background:var(--surface);color:var(--t2);cursor:pointer;}
-#area-content .dp-categories .cust-btn:hover{filter:brightness(.95);}
-#area-content .dp-categories .cust-btn.primary{background:var(--accent-bg);border-color:var(--accent);color:var(--accent-t);}
-#area-content .dp-categories .cust-btn.danger{border-color:var(--bad-t);color:var(--bad-t);background:var(--bad-bg);}
-#area-content .dp-categories .cust-btn.save{background:var(--good-bg);border-color:var(--good-t);color:var(--good-t);}
-#area-content .dp-categories .cust-btn:disabled{opacity:.4;cursor:default;}
-#area-content .dp-categories .cust-actions{display:flex;gap:6px;}
-#area-content .dp-categories .cust-msg{font-size:11.5px;color:var(--t3);margin-top:10px;min-height:1.2em;}
-#area-content .dp-categories .cust-msg.ok{color:var(--good-t);}
-#area-content .dp-categories .cust-msg.err{color:var(--bad-t);}
-#area-content .dp-categories .cust-empty{color:var(--t3);font-size:12px;padding:16px 0;text-align:center;}
-#area-content .dp-categories .cust-add-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);}
-#area-content .dp-categories .cust-add-row input{flex:1;min-width:120px;}
+/* Day Planning categories panel — now lives in its own gear-triggered modal
+   (#dpc-modal-overlay, a sibling of #settings-overlay, outside #area-content)
+   rather than inline in the Day Plan area. Scoped to .dp-categories rather
+   than bare #area-content selectors — dropped the #area-content prefix
+   these rules used when the panel was still inline in tpl-day-plan, since
+   .dp-categories is already specific enough that a future area reusing
+   table/cust-btn/cust-msg generically won't fight this one. */
+.dp-categories-head{display:flex;justify-content:space-between;align-items:center;margin:20px 0 8px;}
+.dp-categories table{width:100%;border-collapse:collapse;font-size:12.5px;}
+.dp-categories th{text-align:left;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--t3);padding:6px 8px;border-bottom:1px solid var(--border-strong);}
+.dp-categories td{padding:7px 8px;border-bottom:.5px solid var(--border);vertical-align:middle;}
+.dp-categories tr:last-child td{border-bottom:none;}
+.dp-categories tr.editing td{background:var(--accent-bg);}
+.dp-categories input[type="text"]{font-family:var(--font);font-size:12px;padding:4px 8px;border:1px solid var(--border-strong);border-radius:var(--r);background:var(--surface);color:var(--t1);}
+.dp-categories .cust-btn{font-size:11px;font-weight:500;padding:4px 10px;border-radius:var(--r);border:.5px solid var(--border-strong);background:var(--surface);color:var(--t2);cursor:pointer;}
+.dp-categories .cust-btn:hover{filter:brightness(.95);}
+.dp-categories .cust-btn.primary{background:var(--accent-bg);border-color:var(--accent);color:var(--accent-t);}
+.dp-categories .cust-btn.danger{border-color:var(--bad-t);color:var(--bad-t);background:var(--bad-bg);}
+.dp-categories .cust-btn.save{background:var(--good-bg);border-color:var(--good-t);color:var(--good-t);}
+.dp-categories .cust-btn:disabled{opacity:.4;cursor:default;}
+.dp-categories .cust-actions{display:flex;gap:6px;}
+.dp-categories .cust-msg{font-size:11.5px;color:var(--t3);margin-top:10px;min-height:1.2em;}
+.dp-categories .cust-msg.ok{color:var(--good-t);}
+.dp-categories .cust-msg.err{color:var(--bad-t);}
+.dp-categories .cust-empty{color:var(--t3);font-size:12px;padding:16px 0;text-align:center;}
+.dp-categories .cust-add-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);}
+.dp-categories .cust-add-row input{flex:1;min-width:120px;}
 
 /* ── Environments area (migrated from templates/environments.html) ──
    .head/.hint/.empty are identical to the rules Tasks already added above
@@ -488,9 +489,11 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
    Portfolio area/template rather than under Account Health; its cust-*
    rules stay rescoped under .ah-customers (shared #area-content styling
    applies regardless of which template is mounted) rather than reusing the
-   now-stale #tab-customers selector or bare #area-content selectors, the
-   same choice Day Plan made for its own relocated categories panel (see
-   the .dp-categories note above). */
+   now-stale #tab-customers selector or bare #area-content selectors — the
+   same .dp-categories-style scoping-by-class choice Day Plan's own
+   relocated categories panel uses (see the .dp-categories note above),
+   though that panel has since moved into its own modal outside
+   #area-content entirely, so its rules dropped the #area-content prefix. */
 #area-content .stat-row{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;}
 #area-content .stat{flex:1;min-width:150px;background:var(--surface2);border-radius:var(--r);padding:10px 12px;cursor:pointer;border:1px solid transparent;}
 #area-content .stat:hover{border-color:var(--border-strong);}
@@ -921,27 +924,37 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
 
 <div id="day-plan-body"><div class="empty">Loading&hellip;</div></div>
 
-<div class="dp-categories">
-  <div class="dp-categories-head">
-    <h2>Quick Action Categories</h2>
-    <button class="cust-btn save" id="dpc-save-btn" onclick="saveDayPlanningCategories()" disabled>Save to Drive</button>
-  </div>
-  <table>
-    <thead>
-      <tr><th>Name</th><th>Description</th><th>Actions</th></tr>
-    </thead>
-    <tbody id="dpc-body">
-      <tr><td colspan="3" class="cust-empty">Loading…</td></tr>
-    </tbody>
-  </table>
-  <div class="cust-add-row">
-    <input type="text" id="dpc-new-name" placeholder="Category name">
-    <input type="text" id="dpc-new-description" placeholder="Description (used to classify items into this category)">
-    <button class="cust-btn primary" id="dpc-add-btn" onclick="addDayPlanningCategory()">Add category</button>
-  </div>
-  <div class="cust-msg" id="dpc-msg"></div>
-</div>
 </template>
+
+<div class="modal-overlay" id="dpc-modal-overlay">
+  <div class="modal">
+    <div class="modal-head">
+      <h2>Quick Action Categories</h2>
+      <button class="modal-close" onclick="closeQuickActionsModal()" title="Close">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="dp-categories">
+        <div class="dp-categories-head">
+          <button class="cust-btn save" id="dpc-save-btn" onclick="saveDayPlanningCategories()" style="margin-left:auto" disabled>Save to Drive</button>
+        </div>
+        <table>
+          <thead>
+            <tr><th>Name</th><th>Description</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="dpc-body">
+            <tr><td colspan="3" class="cust-empty">Loading…</td></tr>
+          </tbody>
+        </table>
+        <div class="cust-add-row">
+          <input type="text" id="dpc-new-name" placeholder="Category name">
+          <input type="text" id="dpc-new-description" placeholder="Description (used to classify items into this category)">
+          <button class="cust-btn primary" id="dpc-add-btn" onclick="addDayPlanningCategory()">Add category</button>
+        </div>
+        <div class="cust-msg" id="dpc-msg"></div>
+      </div>
+    </div>
+  </div>
+</div>
 <template id="tpl-account-health">
 <div class="head">
   <div>
@@ -2301,6 +2314,15 @@ function closeSettings() {
   document.getElementById('settings-overlay').classList.remove('show');
 }
 
+// ── Quick Actions modal (Day Plan's Quick Action Categories) ──
+function openQuickActionsModal() {
+  document.getElementById('dpc-modal-overlay').classList.add('show');
+}
+
+function closeQuickActionsModal() {
+  document.getElementById('dpc-modal-overlay').classList.remove('show');
+}
+
 function switchSettingsTab(tab) {
   document.querySelectorAll('.settings-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tab));
@@ -3290,6 +3312,7 @@ async function loadDayPlanningCategories() {
       renderDayPlanningCategories();
       markDayPlanningCategoriesDirty();
       document.getElementById('dpc-msg').textContent = 'Suggested defaults — edit as needed, then Save to Drive.';
+      openQuickActionsModal();
       return;
     }
     renderDayPlanningCategories();
