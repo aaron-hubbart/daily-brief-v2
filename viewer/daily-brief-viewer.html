@@ -920,6 +920,7 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
   <button type="button" class="toggle-btn" id="toggle-morning" onclick="setView('morning')">Morning</button>
   <button type="button" class="toggle-btn" id="toggle-evening" onclick="setView('evening')">Evening</button>
   <a class="toggle-btn" id="dp-refresh-link" href="#" target="_blank">Refresh</a>
+  <button type="button" class="toggle-btn" id="dp-qa-gear-toolbar" onclick="openQuickActionsModal()" aria-label="Configure quick action categories" title="Configure quick action categories">⚙</button>
 </div>
 
 <div id="day-plan-body"><div class="empty">Loading&hellip;</div></div>
@@ -3285,7 +3286,10 @@ async function loadDayPlanView() {
     const r = await fetch(`api/day-plan/${encodeURIComponent(dpViewDate)}/${currentView}`, {credentials:'include', signal});
     if (!r.ok) throw new Error((await r.json()).error || r.statusText);
     const data = await r.json();
-    body.innerHTML = data.available ? data.html : '<div class="dp-empty">Not generated yet — run the daily brief skill for this date, or hit Refresh above.</div>';
+    // Key off data.html, not data.available: Morning always returns rendered
+    // html (stats row + Account Commercials) even with no morning-plan.json;
+    // Evening returns no html key when unavailable, so it still falls back here.
+    body.innerHTML = data.html || '<div class="dp-empty">Not generated yet — run the daily brief skill for this date, or hit Refresh above.</div>';
   } catch(e) {
     if (signal && signal.aborted) return; // navigated away mid-fetch — bail out silently
     body.innerHTML = `<div class="empty" style="color:var(--bad-t)">Failed to load: ${e.message}</div>`;
@@ -3316,6 +3320,12 @@ async function loadDayPlanningCategories() {
       return;
     }
     renderDayPlanningCategories();
+    // Reset to the clean state so stale "Unsaved changes" / an enabled Save
+    // button from an abandoned edit don't sit over freshly loaded data.
+    dpcDirty = false;
+    document.getElementById('dpc-save-btn').disabled = true;
+    document.getElementById('dpc-msg').textContent = '';
+    document.getElementById('dpc-msg').className = 'cust-msg';
   } catch(e) {
     document.getElementById('dpc-body').innerHTML =
       `<tr><td colspan="3" class="cust-empty" style="color:var(--bad-t)">Failed to load: ${e.message}</td></tr>`;
