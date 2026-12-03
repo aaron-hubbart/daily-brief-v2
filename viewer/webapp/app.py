@@ -52,6 +52,7 @@ from flask import Flask, Response, abort, jsonify, redirect, render_template, re
 from markupsafe import Markup, escape
 from werkzeug.middleware.proxy_fix import ProxyFix
 
+import account_commercials
 import account_health
 import asana_discovery
 import db
@@ -2306,6 +2307,14 @@ def _day_plan_render_kwargs(data, dict_fields=(), list_fields=()):
     return kwargs
 
 
+def _day_plan_stats_override(stats, groups):
+    """Copy of `stats` with `accounts_needing_attention` set from the
+    Account Commercials Update groups -- the Day Plan stats row surfaces
+    this alongside the morning-plan.json-derived stats rather than
+    requiring the brief-generation skill to compute it itself."""
+    return {**stats, 'accounts_needing_attention': account_commercials.count_needing_attention(groups)}
+
+
 @app.route('/api/day-plan/<date_str>/morning')
 @login_required
 def api_day_plan_morning(date_str):
@@ -2317,14 +2326,21 @@ def api_day_plan_morning(date_str):
         return jsonify({'error': 'Google Drive not connected'}), 400
     sections = gdrive_briefs.read_section(date_str, 'morning-plan', google_token, folder_id)
     available, data = _day_plan_payload(sections)
-    if not available:
-        return jsonify({'available': False})
     kwargs = _day_plan_render_kwargs(
-        data, dict_fields=('stats', 'quick_actions'),
+        data or {}, dict_fields=('stats', 'quick_actions'),
         list_fields=('recommendations', 'schedule', 'critical_path'),
     )
-    html = render_template('morning_plan_fragment.html', available=True, **kwargs)
-    return jsonify({'available': True, 'html': html})
+    config, prefetched_docs = _get_cached_context_docs(request.brief_user['id'], google_token, folder_id)
+    account_commercials_groups = (
+        account_commercials.build_commercials_model(
+            config.get('accounts', []), lambda name: (prefetched_docs or {}).get(name),
+            current_user_name=request.brief_user.get('name'), today=date.today(),
+        ) if config is not None else []
+    )
+    kwargs['stats'] = _day_plan_stats_override(kwargs['stats'], account_commercials_groups)
+    kwargs['account_commercials'] = account_commercials_groups
+    html = render_template('morning_plan_fragment.html', available=available, **kwargs)
+    return jsonify({'available': available, 'html': html})
 
 
 @app.route('/api/day-plan/<date_str>/evening')
