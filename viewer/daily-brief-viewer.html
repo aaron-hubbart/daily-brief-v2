@@ -13,6 +13,7 @@
   --accent:#1a5ca0; --accent-bg:#eef3fb; --accent-t:#1a5ca0;
   --bad-bg:#fef1f0; --bad-t:#b02520;
   --good-bg:#eef7ee; --good-t:#2a7a34;
+  --neutral-bg:#eef1f4; --neutral-t:#5a6978;
   --font:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
   --mono:ui-monospace,"SF Mono","Cascadia Code",monospace;
   --r:6px;
@@ -24,6 +25,7 @@
   --accent:#5a9de0; --accent-bg:#0f2140; --accent-t:#6aade8;
   --bad-bg:#280e0e; --bad-t:#e06868;
   --good-bg:#122415; --good-t:#5cc26a;
+  --neutral-bg:#1c2630; --neutral-t:#8fa3b8;
 }}
 :root[data-theme="dark"]{
   --bg:#18181b; --surface:#1e1e22; --surface2:#26262c;
@@ -32,6 +34,7 @@
   --accent:#5a9de0; --accent-bg:#0f2140; --accent-t:#6aade8;
   --bad-bg:#280e0e; --bad-t:#e06868;
   --good-bg:#122415; --good-t:#5cc26a;
+  --neutral-bg:#1c2630; --neutral-t:#8fa3b8;
 }
 :root[data-theme="light"]{
   --bg:#f5f4f1; --surface:#fff; --surface2:#f0efe9;
@@ -40,6 +43,7 @@
   --accent:#1a5ca0; --accent-bg:#eef3fb; --accent-t:#1a5ca0;
   --bad-bg:#fef1f0; --bad-t:#b02520;
   --good-bg:#eef7ee; --good-t:#2a7a34;
+  --neutral-bg:#eef1f4; --neutral-t:#5a6978;
 }
 html,body{height:100%;}
 body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.5;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column;min-height:100vh;}
@@ -325,6 +329,29 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
 #area-content .dp-cp-card{flex:1;min-width:150px;background:var(--bad-bg);border-left:3px solid var(--bad-t);border-radius:var(--r);padding:10px 12px;}
 #area-content .dp-cp-title{font-size:12.5px;font-weight:600;color:var(--t1);}
 #area-content .dp-cp-detail,#area-content .dp-cp-amount,#area-content .dp-cp-due{font-size:11.5px;color:var(--t2);margin-top:2px;}
+#area-content .dp-qa-gear{border:none;background:none;cursor:pointer;font-size:12px;color:var(--t3);padding:2px 4px;line-height:1;vertical-align:middle;}
+#area-content .dp-qa-gear:hover{color:var(--t1);}
+#area-content .dp-ac-group{border:1px solid var(--border);border-radius:var(--r);margin-bottom:10px;overflow:hidden;}
+#area-content .dp-ac-group-head{display:flex;align-items:center;gap:6px;padding:8px 12px;background:var(--surface2);cursor:pointer;}
+#area-content .dp-ac-group-label{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--t2);}
+#area-content .dp-ac-group[data-tier="red"] .dp-ac-group-label{color:var(--bad-t);}
+#area-content .dp-ac-group[data-tier="yellow"] .dp-ac-group-label{color:var(--warn-t,#9a7a1a);}
+#area-content .dp-ac-group[data-tier="green"] .dp-ac-group-label{color:var(--good-t);}
+#area-content .dp-ac-group[data-tier="grey"] .dp-ac-group-label{color:var(--neutral-t);}
+#area-content .dp-ac-group-body{padding:8px 12px;}
+#area-content .dp-ac-card{border:1px solid var(--border);border-radius:var(--r);margin-bottom:8px;overflow:hidden;}
+#area-content .dp-ac-card:last-child{margin-bottom:0;}
+#area-content .dp-ac-card-head{display:flex;align-items:center;gap:6px;padding:7px 10px;background:var(--surface);cursor:pointer;}
+#area-content .dp-ac-card-name{font-size:12.5px;font-weight:600;color:var(--t1);}
+#area-content .dp-ac-card-body{padding:8px 10px;background:var(--surface);border-top:.5px solid var(--border);}
+#area-content .dp-ac-field{font-size:12px;color:var(--t2);margin-bottom:4px;}
+#area-content .dp-ac-label{font-size:9.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--t3);margin-right:6px;}
+#area-content .dp-ac-update{font-size:12.5px;color:var(--t1);margin-bottom:6px;}
+#area-content .dp-ac-blockers{font-size:12px;color:var(--t1);margin-bottom:6px;}
+#area-content .dp-ac-blockers ul{list-style:none;margin-top:2px;}
+#area-content .dp-ac-blockers li{padding:2px 0;}
+#area-content .dp-ac-asks{font-size:12px;color:var(--t1);}
+#area-content .dp-ac-asks div{padding:2px 0;}
 #area-content .dp-wins-blocking{display:flex;gap:16px;}
 #area-content .dp-wins,#area-content .dp-blocking{flex:1;}
 #area-content .dp-wins ul,#area-content .dp-blocking ul{list-style:none;font-size:12.5px;}
@@ -3419,6 +3446,18 @@ function mountDayPlan(signal) {
   currentView = (dpIsToday && new Date().getHours() < 12) ? 'morning' : 'evening';
   setView(currentView);
   loadDayPlanningCategories();
+}
+
+// Toggles an Account Commercials Update group/card body open or closed.
+// Plain DOM toggle only -- no re-render, no localStorage persistence (the
+// Day Planning design doc explicitly calls for no persistence across
+// reloads for this collapse state).
+function toggleDpAcBody(headEl) {
+  const body = headEl.nextElementSibling;
+  if (!body) return;
+  body.classList.toggle('collapsed');
+  const caret = headEl.querySelector('.caret-btn');
+  if (caret) caret.textContent = body.classList.contains('collapsed') ? '▸' : '▾';
 }
 
 
