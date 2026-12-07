@@ -405,8 +405,8 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
    Environments' own toast-container/.toast CSS and showToast()/esc()/escAttr()
    JS were dropped/renamed the same way -- see the JS section below. a.back's
    own top-of-page "Back to briefs" link was dropped (the sidebar replaces
-   it), but the class is still used by the in-app "← Portfolio"/"← <customer>"
-   links inside renderCustomer()/renderTeamDetail(), so the rule stays. */
+   it), but the class is still used by the in-app "← <customer>" link
+   inside renderTeamDetail(), so the rule stays. */
 #area-content a.back{font-size:12px;color:var(--accent-t);text-decoration:none;}
 #area-content a.back:hover{text-decoration:underline;}
 #area-content select,#area-content input[type="text"],#area-content input[type="date"],#area-content input[type="number"],#area-content textarea{font-family:var(--font);font-size:12px;padding:4px 8px;border:1px solid var(--border-strong);border-radius:var(--r);background:var(--surface);color:var(--t1);}
@@ -438,7 +438,7 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
 #area-content .add-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);}
 #area-content .add-row input{flex:1;min-width:120px;}
 #area-content .env-card{border:1px solid var(--border);border-radius:var(--r);margin-bottom:12px;overflow:hidden;}
-#area-content .env-card-head{padding:8px 12px;background:var(--surface2);display:flex;justify-content:space-between;align-items:center;font-size:12.5px;font-weight:600;}
+#area-content .env-card-head{padding:8px 12px;background:var(--surface2);display:flex;justify-content:space-between;align-items:center;font-size:12.5px;font-weight:600;cursor:pointer;}
 #area-content .env-card-body{padding:10px 12px;}
 #area-content .env-subsection{border:1px solid var(--border);border-radius:var(--r);margin-bottom:10px;overflow:hidden;}
 #area-content .env-subsection-head{padding:6px 10px;background:var(--surface2);font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--t3);display:flex;justify-content:space-between;align-items:center;}
@@ -453,7 +453,7 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
 #area-content .meeting-row input[type="text"]{width:auto;min-width:150px;}
 #area-content .env-badge{display:inline-block;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--t3);background:var(--surface2);border:1px solid var(--border-strong);border-radius:99px;padding:1px 7px;margin-left:8px;}
 #area-content .env-group{border:1px solid var(--border);border-radius:var(--r);margin-bottom:12px;overflow:hidden;}
-#area-content .group-head{padding:8px 12px;background:var(--surface2);display:flex;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--t3);}
+#area-content .group-head{padding:8px 12px;background:var(--surface2);display:flex;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--t3);cursor:pointer;}
 #area-content .env-group-body{padding:10px 12px;}
 #area-content .field-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;}
 #area-content .field-grid-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px;}
@@ -466,7 +466,7 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
 #area-content .dated-list-row input.date-input{flex:0 0 130px;}
 #area-content .dated-list-row input.ticket-input{flex:0 0 110px;}
 #area-content .team-card{border:1px solid var(--border);border-radius:var(--r);margin-bottom:12px;overflow:hidden;}
-#area-content .team-card-head{padding:8px 12px;background:var(--surface2);display:flex;justify-content:space-between;align-items:center;gap:8px;}
+#area-content .team-card-head{padding:8px 12px;background:var(--surface2);display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer;}
 #area-content .team-card-head input{flex:1;font-weight:600;font-size:12.5px;}
 #area-content .team-card-body{padding:10px 12px;}
 #area-content .caret-btn{border:none;background:none;cursor:pointer;font-size:11px;color:var(--t3);padding:2px 4px;line-height:1;}
@@ -2695,16 +2695,9 @@ async function loadMyPortfolio(signal) {
   }
 }
 
-// Named distinctly from the Environments tab's own renderPortfolio()
-// (its "Portfolio" rollup view, further down this file) -- both are top-level
-// functions in this one shared script, and a same-named declaration
-// further down the file silently shadows an earlier one for every
-// caller, not just its own. They collided under the one name
-// "renderPortfolio" until this rename: loadMyPortfolio's call below was
-// actually invoking the Environments tab's version (acting on
-// Environments-only elements like #env-save-btn), throwing
-// "Cannot set properties of null (setting 'disabled')" every time this
-// tab loaded.
+// Named distinctly from account-config.json's own "portfolio" terminology
+// elsewhere in this shared script, so a reader grepping for this render
+// function isn't led to an unrelated one.
 function renderPortfolioSelection() {
   const tbody = document.getElementById('portfolio-body');
   const included = PORTFOLIO
@@ -3637,7 +3630,7 @@ function toggleDpAcBody(headEl) {
 let STATE = null;
 let CURRENT = null;
 let envDirty = false;
-let VIEW = 'portfolio';
+let VIEW = 'customer';
 let CURRENT_TEAM_ID = null;
 // Set from the mount AbortController signal (AREAS.environments.mount,
 // same pattern mountDayPlan's dpMountSignal already used) -- threaded into
@@ -3755,6 +3748,20 @@ function wireCarets() {
   document.querySelectorAll('.caret-btn').forEach(btn => {
     btn.addEventListener('click', function(e) {
       e.stopPropagation();
+      toggleExpanded(this.dataset.toggleId);
+    });
+  });
+}
+
+// Lets a click anywhere on a team/group/environment card's title bar toggle
+// it, not just its small caret button -- skipping clicks that land on an
+// interactive child (the caret itself included) so they keep doing their
+// own thing (renaming, Remove, the sentiment/exempt controls) instead of
+// also collapsing the section.
+function wireSectionHeaders() {
+  document.querySelectorAll('[data-toggle-id]:not(.caret-btn)').forEach(head => {
+    head.addEventListener('click', function(e) {
+      if (e.target.closest('input, select, textarea, a, label, button')) return;
       toggleExpanded(this.dataset.toggleId);
     });
   });
@@ -3969,11 +3976,7 @@ function renderCustomerSelect() {
     `<option value="${escAttrEnv(name)}">${escEnv(name)}</option>`
   ).join('');
   if (!CURRENT || !names.includes(CURRENT)) CURRENT = names[0];
-  if (VIEW === 'portfolio') {
-    renderPortfolio();
-  } else {
-    selectCustomer(CURRENT);
-  }
+  selectCustomer(CURRENT);
 }
 
 async function onCustomerChange() {
@@ -3986,51 +3989,6 @@ async function onCustomerChange() {
   }
   envDirty = false;
   await selectCustomer(next);
-}
-
-async function renderPortfolio() {
-  // Reaching the Portfolio table is the only way to leave a envDirty
-  // customer/team view without going through onCustomerChange's own
-  // guard (e.g. clicking the "<- Portfolio" link) -- same unsaved-changes
-  // confirmation as switching customers via the dropdown.
-  if (envDirty && !confirm('You have unsaved changes for ' + CURRENT + '. Discard them and go to the Portfolio?')) {
-    return;
-  }
-  envDirty = false;
-  document.getElementById('env-save-btn').disabled = true;
-  document.getElementById('save-status').textContent = '';
-  VIEW = 'portfolio';
-  const content = document.getElementById('content');
-  content.innerHTML = '<div class="empty">Loading&hellip;</div>';
-  try {
-    const r = await fetch(`api/environments/portfolio-health`, {credentials:'include', signal: envMountSignal});
-    const body = await r.json();
-    if (!r.ok) throw new Error(body.error || r.statusText);
-    const visible = new Set(visibleCustomerNames());
-    const rows = body.customers.filter(c => visible.has(c.name)).map(c => `
-      <tr style="cursor:pointer;" data-customer-name="${escAttrEnv(c.name)}" onclick="onCustomerChange_fromPortfolio(this.dataset.customerName)">
-        <td>${escEnv(c.name)}</td>
-        <td>${c.error ? `<span style="color:var(--bad-t)">${escEnv(c.error)}</span>` : healthBadgeHtml({level: c.level})}</td>
-        <td>${c.team_count}</td>
-        <td>${c.overdue_count} overdue</td>
-        <td>${escEnv(c.sentiment_level || '—')}</td>
-        <td>${c.open_issues_total}</td>
-      </tr>`).join('');
-    content.innerHTML = `
-      <table class="portfolio-table">
-        <thead><tr><th>Customer</th><th>Health</th><th>Teams</th><th>Meetings</th><th>Sentiment</th><th>Open issues</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table>`;
-  } catch(e) {
-    if (envMountSignal && envMountSignal.aborted) return; // navigated away mid-fetch — bail out silently
-    content.innerHTML = `<div class="empty" style="color:var(--bad-t)">Failed to load portfolio: ${escEnv(e.message)}</div>`;
-  }
-}
-
-function onCustomerChange_fromPortfolio(name) {
-  VIEW = 'customer';
-  document.getElementById('customer-select').value = name;
-  selectCustomer(name);
 }
 
 async function selectCustomer(name) {
@@ -4101,7 +4059,6 @@ function renderCustomer() {
   const c = STATE.customers[CURRENT];
   const content = document.getElementById('content');
   content.innerHTML = `
-    <a class="back" href="#" onclick="renderPortfolio(); return false;">&larr; Portfolio</a>
     ${rollupStripHtml(c)}
     <div class="panel">
       <div class="panel-head"><span>Teams</span></div>
@@ -4125,6 +4082,7 @@ function renderCustomer() {
   wireTeamCheckboxes();
   wireNewEnvSelect();
   wireCarets();
+  wireSectionHeaders();
 }
 
 function wireTeamCheckboxes() {
@@ -4158,7 +4116,7 @@ function teamCardHtml(team, idx) {
   const exemptNote = team.exempt ? '<div class="empty" style="padding:4px 0;">Exempt — membership only, not tracked for meetings/health</div>' : '';
   return `
     <div class="team-card">
-      <div class="team-card-head">
+      <div class="team-card-head" data-toggle-id="${escAttrEnv(team.id)}">
         ${caretHtml(team.id)}
         <input type="text" value="${escAttrEnv(team.name)}" onchange="updateTeamField(${idx}, 'name', this.value)">
         ${healthBadgeHtml(team.health)}
@@ -4472,8 +4430,6 @@ function renderTeamDetail(teamId) {
     </div>`).join('') || '<div class="empty" style="padding:4px 0;">No ES activities yet</div>';
 
   content.innerHTML = `
-    <a class="back" href="#" onclick="renderPortfolio(); return false;">&larr; Portfolio</a>
-    &middot;
     <a class="back" href="#" onclick="VIEW='customer'; renderCustomer(); return false;">&larr; ${escEnv(CURRENT)}</a>
     <h2>${escEnv(team.name)}</h2>
     <div class="field"><label>Onboarding date</label><input type="date" value="${escAttrEnv(team.onboarding_date)}" onchange="updateTeamField(${idx}, 'onboarding_date', this.value)"></div>
@@ -4530,7 +4486,7 @@ function environmentGroupHtml(group, teams) {
   const cards = group.entries.map(({env, idx}) => environmentCardHtml(env, idx, teams)).join('');
   return `
     <div class="env-group">
-      <div class="group-head">
+      <div class="group-head" data-toggle-id="${escAttrEnv(group.id)}">
         ${caretHtml(group.id)}
         <span>${escEnv(group.label)} (${group.entries.length})</span>
       </div>
@@ -4552,7 +4508,7 @@ function environmentCardHtml(env, idx, teams) {
   const collapsed = isExpanded(env.id) ? '' : 'collapsed';
   return `
     <div class="env-card">
-      <div class="env-card-head">
+      <div class="env-card-head" data-toggle-id="${escAttrEnv(env.id)}">
         ${caretHtml(env.id)}
         <input type="text" value="${escAttrEnv(env.label)}" onchange="updateEnvField(${idx}, 'label', this.value)" style="font-weight:600;font-size:12.5px;">
         <button class="btn danger" onclick="removeEnvironment(${idx})">Remove</button>
@@ -4677,7 +4633,7 @@ function useCaseCardHtml(uc, idx, c) {
   ).join('');
   return `
     <div class="env-card">
-      <div class="env-card-head">
+      <div class="env-card-head" data-toggle-id="${escAttrEnv(uc.id)}">
         ${caretHtml(uc.id)}
         <input type="text" placeholder="Use case name" value="${escAttrEnv(uc.name)}" onchange="updateUseCaseField(${idx}, 'name', this.value)" style="font-weight:600;font-size:12.5px;">
         <button class="btn danger" onclick="removeUseCase(${idx})">Remove</button>
