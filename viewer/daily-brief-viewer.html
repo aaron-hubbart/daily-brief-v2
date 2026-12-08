@@ -921,6 +921,10 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
     <h1>Tasks</h1>
     <div class="sub">Signed in as <span id="tasks-user-email"></span></div>
   </div>
+  <div style="display:flex;align-items:center;gap:8px;">
+    <button type="button" class="toggle-btn" id="toggle-tasks-date" onclick="setTasksGroupMode('date')">By Due Date</button>
+    <button type="button" class="toggle-btn" id="toggle-tasks-board" onclick="setTasksGroupMode('board')">By Board</button>
+  </div>
 </div>
 
 <div id="tasks-body"><div class="empty">Loading&hellip;</div></div>
@@ -3258,15 +3262,28 @@ function openSettingsFromQuery() {
 // for Brief's Postgres-backed action-items due dates, above). dateOffset()
 // and showToast() are reused from their existing definitions above rather
 // than redefined here — both already do exactly what this page needs.
+//
+// tasksGroupMode/tasksMountSignal follow the same module-level-state
+// pattern as Environments' envMountSignal (filter change re-fetches off
+// the mount's own AbortSignal rather than creating a new one) and Day
+// Plan's currentView (persists which of two server-rendered groupings
+// is showing). The grouping itself is server-side (action_items.py's
+// group_action_items vs group_action_items_by_board) since boards/due-date
+// subsections need re-bucketing, not just a DOM reorder.
+let tasksGroupMode = localStorage.getItem('tasks:group-mode') || 'date';
+let tasksMountSignal = null;
+
 async function loadTasks(signal) {
+  tasksMountSignal = signal;
   const body = document.getElementById('tasks-body');
   const emailEl = document.getElementById('tasks-user-email');
   fetch('api/whoami', { signal }).then(r => r.json()).then(d => {
     if (!signal.aborted && emailEl) emailEl.textContent = d.email || '';
   }).catch(() => {});
+  updateTasksToggleButtons();
 
   try {
-    const r = await fetch('api/tasks', { credentials: 'include', signal });
+    const r = await fetch(`api/tasks?group_by=${tasksGroupMode}`, { credentials: 'include', signal });
     if (!r.ok) throw new Error(r.statusText);
     const data = await r.json();
     body.innerHTML = data.html || '<div class="empty">Nothing open — you\'re all caught up.</div>';
@@ -3276,6 +3293,18 @@ async function loadTasks(signal) {
     if (signal.aborted) return; // navigated away mid-fetch — bail out silently
     body.innerHTML = `<div class="empty" style="color:var(--bad-t)">Failed to load: ${e.message}</div>`;
   }
+}
+
+function updateTasksToggleButtons() {
+  document.getElementById('toggle-tasks-date').classList.toggle('active', tasksGroupMode === 'date');
+  document.getElementById('toggle-tasks-board').classList.toggle('active', tasksGroupMode === 'board');
+}
+
+function setTasksGroupMode(mode) {
+  if (mode === tasksGroupMode) return;
+  tasksGroupMode = mode;
+  try { localStorage.setItem('tasks:group-mode', mode); } catch(e) {}
+  if (tasksMountSignal) loadTasks(tasksMountSignal);
 }
 
 function wireCheckboxes() {

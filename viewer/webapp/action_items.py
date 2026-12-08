@@ -72,11 +72,10 @@ def _ensure_task_intelligence_links(item):
     return item
 
 
-def group_action_items(items, today_iso: str):
-    """
-    Splits the flat Action Items list into the fixed subsections the
-    template renders. Membership is exclusive — an item lands in exactly
-    one group, checked in this priority order:
+def _bucket_by_date(items, today_iso: str):
+    """Shared first pass for both group_action_items and
+    group_action_items_by_board: splits items into the fixed
+    ACTION_SUBSECTIONS slugs, checked in this priority order:
 
       1. is_new  — content.is_new is true (this brief run created the
          Asana task itself; see references/item-sync.md). Takes priority
@@ -89,12 +88,12 @@ def group_action_items(items, today_iso: str):
       5. no-due-date — everything else: no due_on at all, or a non-Asana
          action item with no natural date.
 
-    Items are sorted by due_on ascending within groups 2-4; group 5
-    keeps upstream display_order (already priority-ordered by the skill)
-    since there's no date to sort on, and group 1 does the same.
-    Returns a list of {slug, label, items} dicts, omitting empty groups —
-    the template skips rendering a subsection header with nothing under it.
-    """
+    Items are sorted by due_on ascending within groups 2-4; group 5 keeps
+    upstream display_order (already priority-ordered by the skill) since
+    there's no date to sort on, and group 1 does the same. Returns
+    {slug: [items]} with every ACTION_SUBSECTIONS slug present — callers
+    drop empty ones themselves, since the two group functions below do
+    that at different nesting levels."""
     today = date.fromisoformat(today_iso)
     week_out = today + timedelta(days=7)
     buckets = {s['slug']: [] for s in ACTION_SUBSECTIONS}
@@ -125,28 +124,85 @@ def group_action_items(items, today_iso: str):
     for slug in ('overdue', 'due-today', 'due-soon'):
         buckets[slug].sort(key=lambda it: (it.get('content') or {}).get('due_on') or '')
 
+    return buckets
+
+
+def _board_name(item):
+    return (item.get('content') or {}).get('project_name') or 'My Tasks'
+
+
+def group_action_items(items, today_iso: str):
+    """
+    Splits the flat Action Items list into the fixed due-date subsections
+    the template renders, each further split by board. See
+    _bucket_by_date for the due-date slugging rules.
+
+    Returns a list of {slug, label, items, boards} dicts, omitting empty
+    date groups — the template skips rendering a subsection header with
+    nothing under it. Each group's boards list further splits that
+    group's items by board (Asana project name) so they're visually
+    grouped by account rather than rendering as one undifferentiated
+    list. "My Tasks" (content.project_name is null, meaning no configured
+    project GID for that account, or a non-Asana action item) sorts last
+    since it's the catch-all. Item order within each board is preserved
+    from the incoming list (display_order for New-Item-shaped rows,
+    due_on sort for date-bucketed rows, upstream ordering for
+    live-pulled ones).
+    """
+    buckets = _bucket_by_date(items, today_iso)
+
     groups = [
         {**s, 'items': buckets[s['slug']]}
         for s in ACTION_SUBSECTIONS
         if buckets[s['slug']]
     ]
 
-    # Every subsection is further split by board (Asana project name) so
-    # items are visually grouped by account rather than rendering as one
-    # undifferentiated list. "My Tasks" (content.project_name is null,
-    # meaning no configured project GID for that account, or a non-Asana
-    # action item) sorts last since it's the catch-all. Item order within
-    # each board is preserved from the incoming list (display_order for
-    # New-Item-shaped rows, due_on sort for date-bucketed rows, upstream
-    # ordering for live-pulled ones).
     for group in groups:
         boards = {}
         for item in group['items']:
-            board_name = (item.get('content') or {}).get('project_name') or 'My Tasks'
-            boards.setdefault(board_name, []).append(item)
+            boards.setdefault(_board_name(item), []).append(item)
         group['boards'] = [
             {'name': name, 'items': boards[name]}
             for name in sorted(boards, key=lambda n: (n == 'My Tasks', n))
         ]
 
     return groups
+
+
+def group_action_items_by_board(items, today_iso: str):
+    """The inverse of group_action_items: boards first, due-date
+    subsections second. Same board sort (alphabetical, 'My Tasks' last)
+    and same due-date slugging/ordering as group_action_items — just
+    which level is outermost is swapped, for the Tasks tab's grouping
+    toggle.
+
+    Returns a list of {name, items, subsections} dicts — one per board,
+    in the same sort order group_action_items uses for its inner board
+    split. Each board's subsections list is itself a list of
+    {slug, label, items} dicts, omitting empty ones, same shape as
+    group_action_items's top-level groups.
+    """
+    buckets = _bucket_by_date(items, today_iso)
+
+    boards = {}
+    for slug_def in ACTION_SUBSECTIONS:
+        slug = slug_def['slug']
+        for item in buckets[slug]:
+            board_name = _board_name(item)
+            if board_name not in boards:
+                boards[board_name] = {s['slug']: [] for s in ACTION_SUBSECTIONS}
+            boards[board_name][slug].append(item)
+
+    result = []
+    for name in sorted(boards, key=lambda n: (n == 'My Tasks', n)):
+        subsections = [
+            {**s, 'items': boards[name][s['slug']]}
+            for s in ACTION_SUBSECTIONS
+            if boards[name][s['slug']]
+        ]
+        result.append({
+            'name': name,
+            'items': [item for sub in subsections for item in sub['items']],
+            'subsections': subsections,
+        })
+    return result
