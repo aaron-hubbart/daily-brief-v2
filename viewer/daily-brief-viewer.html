@@ -291,15 +291,15 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
 #area-content .task-check{margin-top:3px;cursor:pointer;}
 #area-content .task-body{flex:1;font-size:12.5px;}
 #area-content .task-title{color:var(--t1);}
-#area-content .task-links{flex-shrink:0;}
+#area-content .task-links{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0;}
 #area-content .duebox{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:6px;}
 #area-content .duebox input[type=date]{font-family:var(--font);font-size:11px;padding:3px 6px;border:1px solid var(--border-strong);border-radius:var(--r);background:var(--surface);color:var(--t1);}
 #area-content .duebox input[type=date].overdue{color:var(--bad-t);border-color:var(--bad-t);}
 #area-content .duebtn{font-size:10.5px;padding:2px 7px;background:transparent;color:var(--t2);border:1px solid var(--border-strong);border-radius:var(--r);cursor:pointer;white-space:nowrap;font-family:var(--font);}
 #area-content .duebtn:hover{background:var(--accent-bg);color:var(--accent-t);border-color:var(--accent);}
 #area-content .due-sync-note{font-size:9.5px;color:var(--t3);margin-left:2px;}
-#area-content .lbtn{font-size:10.5px;color:var(--accent-t);text-decoration:none;white-space:nowrap;}
-#area-content .lbtn:hover{text-decoration:underline;}
+#area-content .lbtn{display:inline-block;font-size:10.5px;padding:2px 7px;background:transparent;color:var(--accent-t);border:1px solid var(--border-strong);border-radius:var(--r);text-decoration:none;white-space:nowrap;font-family:var(--font);}
+#area-content .lbtn:hover{background:var(--accent-bg);border-color:var(--accent);}
 #area-content .badge{font-size:9.5px;font-weight:700;padding:1px 6px;border-radius:99px;background:var(--surface2);color:var(--t2);}
 #area-content .badge.bwarn{background:var(--bad-bg);color:var(--bad-t);}
 
@@ -307,9 +307,11 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
 /* .empty is already covered by the Tasks rule above (identical rule); .lbtn
    gets an extra, more specific override below rather than editing the
    shared #area-content .lbtn rule, since Day Plan needs margin-left:auto
-   but Tasks' own .lbtn usage doesn't live in a flex container, so touching
-   the shared rule isn't necessary and would risk future fights per Task 3's
-   carried-forward collision note. */
+   pinning it to its own flex container's far edge, which the shared rule
+   has no reason to carry for Tasks' .task-links use (that one just wants
+   its .lbtn buttons laid out left-to-right with the other link buttons),
+   so touching the shared rule isn't necessary and would risk future fights
+   per Task 3's carried-forward collision note. */
 #area-content .toggle{display:flex;gap:8px;margin-bottom:16px;}
 #area-content .toggle-btn{font-size:12px;font-weight:500;padding:5px 12px;background:var(--surface);color:var(--t2);border:1px solid var(--border-strong);border-radius:var(--r);cursor:pointer;font-family:var(--font);}
 #area-content .toggle-btn.active{background:var(--accent-bg);color:var(--accent-t);border-color:var(--accent);}
@@ -652,7 +654,6 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
     <select class="brief-select" id="brief-select" disabled><option value="">Loading…</option></select>
     <button class="icon-btn" id="refresh-btn" onclick="loadBriefList()">Refresh</button>
     <span class="brief-count" id="brief-count"></span>
-    <button class="icon-btn" id="day-plan-view-btn" onclick="viewDayPlanForSelectedBrief()" title="View the Day Plan for this brief's date">View Day Plan</button>
   </div>
   <button class="icon-btn" id="google-connect-btn" onclick="connectGoogleDrive()" style="display:none;" title="Connect Google Drive to view briefs">Connect Google Drive</button>
   <button class="mode-btn" id="mode-btn" onclick="toggleMode()" title="Toggle light/dark mode">☀</button>
@@ -2103,15 +2104,6 @@ document.getElementById('brief-select').addEventListener('change', function() {
   const i = parseInt(this.value, 10);
   if (!isNaN(i)) selectBrief(i);
 });
-
-// Restores the "view this date's plan" control that used to be the topbar's
-// own day-plan-link (dropped when the sidebar redesign replaced the topbar
-// nav links — see mountDayPlan()'s comment on where the date itself is
-// threaded through). Falls back to today if no brief has loaded yet.
-function viewDayPlanForSelectedBrief() {
-  const date = selectedBriefDate || dpTodayLocalIso();
-  navigateTo('day-plan', { query: '?date=' + encodeURIComponent(date) });
-}
 
 // ── Setup walkthrough + Account panel ──────────────────────────────
 
