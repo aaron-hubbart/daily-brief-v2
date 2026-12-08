@@ -6,8 +6,62 @@
    /api/tasks/<item_key>/due-date, which writes straight to Asana since
    these items are never persisted (see the Tasks tab design spec's
    "Marking complete" section — the same reasoning applies to due dates). #}
+{% macro task_row(item) %}
+{% set due_on = item.get('content', {}).get('due_on') %}
+<div class="task-row" data-item-key="{{ item.item_key }}">
+  <input type="checkbox" class="task-check">
+  <div class="task-body">
+    <div class="task-title">{{ item.title|autolink_jira }}{% if item.badge %} <span class="badge {{ item.badge.get('class', '') }}">{{ item.badge.get('label', '') }}</span>{% endif %}</div>
+    <div class="duebox" data-item-key="{{ item.item_key }}">
+      <input type="date" class="due-input{% if due_on and due_on < today_iso %} overdue{% endif %}" value="{{ due_on or '' }}">
+      <button type="button" class="duebtn" data-shortcut="today">Today</button>
+      <button type="button" class="duebtn" data-shortcut="tomorrow">Tomorrow</button>
+      <button type="button" class="duebtn" data-shortcut="next-week">Next week</button>
+      <button type="button" class="duebtn" data-shortcut="next-month">Next month</button>
+      <span class="due-sync-note" data-role="sync-status"></span>
+    </div>
+  </div>
+  {% if item.links %}
+  <div class="task-links">
+    {% for link in item.links %}
+    <a class="{{ link.get('class', 'lbtn') }}" href="{{ link.url|resolve_link_url }}" target="_blank">{{ link.label }}</a>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endmacro %}
 {% if not asana_pat_configured %}
 <div class="hint">Add your Asana PAT in Settings to see your tasks here.</div>
+{% elif group_mode == 'board' %}
+{# Board-first view (action_subsections here is group_action_items_by_board's
+   output): outer <details> is a board, inner is a due-date subsection — the
+   inverse nesting of the default view below, reusing the same .group/
+   .board-group classes so both views look identical apart from order. #}
+{% for board in action_subsections %}
+<details class="group" open>
+  <summary>
+    <span class="group-name">{{ board.name }}</span>
+    <span class="group-count">{{ board['items']|length }} item{{ '' if board['items']|length == 1 else 's' }}</span>
+  </summary>
+  <div class="group-body">
+    {% for sub in board.subsections %}
+    <details class="board-group" open>
+      <summary>
+        <span class="board-name">{{ sub.label }}</span>
+        <span class="board-count">{{ sub['items']|length }} item{{ '' if sub['items']|length == 1 else 's' }}</span>
+      </summary>
+      <div class="board-body">
+        {% for item in sub['items'] %}
+        {{ task_row(item) }}
+        {% endfor %}
+      </div>
+    </details>
+    {% endfor %}
+  </div>
+</details>
+{% else %}
+<div class="empty">Nothing open — you're all caught up.</div>
+{% endfor %}
 {% else %}
 {% for group in action_subsections %}
 <details class="group" open>
@@ -24,28 +78,7 @@
       </summary>
       <div class="board-body">
         {% for item in board['items'] %}
-        {% set due_on = item.get('content', {}).get('due_on') %}
-        <div class="task-row" data-item-key="{{ item.item_key }}">
-          <input type="checkbox" class="task-check">
-          <div class="task-body">
-            <div class="task-title">{{ item.title|autolink_jira }}{% if item.badge %} <span class="badge {{ item.badge.get('class', '') }}">{{ item.badge.get('label', '') }}</span>{% endif %}</div>
-            <div class="duebox" data-item-key="{{ item.item_key }}">
-              <input type="date" class="due-input{% if due_on and due_on < today_iso %} overdue{% endif %}" value="{{ due_on or '' }}">
-              <button type="button" class="duebtn" data-shortcut="today">Today</button>
-              <button type="button" class="duebtn" data-shortcut="tomorrow">Tomorrow</button>
-              <button type="button" class="duebtn" data-shortcut="next-week">Next week</button>
-              <button type="button" class="duebtn" data-shortcut="next-month">Next month</button>
-              <span class="due-sync-note" data-role="sync-status"></span>
-            </div>
-          </div>
-          {% if item.links %}
-          <div class="task-links">
-            {% for link in item.links %}
-            <a class="{{ link.get('class', 'lbtn') }}" href="{{ link.url|resolve_link_url }}" target="_blank">{{ link.label }}</a>
-            {% endfor %}
-          </div>
-          {% endif %}
-        </div>
+        {{ task_row(item) }}
         {% endfor %}
       </div>
     </details>

@@ -58,7 +58,7 @@ import asana_discovery
 import db
 import es_health
 import gdrive_briefs
-from action_items import group_action_items, task_intelligence_deep_links
+from action_items import group_action_items, group_action_items_by_board, task_intelligence_deep_links
 
 APP_DIR = Path(__file__).resolve().parent
 # In the VM deployment, app.py lives at viewer/webapp/app.py and the shared
@@ -1964,12 +1964,20 @@ def api_tasks():
     """Standalone, cross-day view of every open Asana task relevant to the
     signed-in user — everything api_live_action_items pulls for one brief
     day, but with nothing excluded (there's no specific day's stored items
-    to de-duplicate against here)."""
+    to de-duplicate against here).
+
+    ?group_by=date (default) groups by due-date subsection first, then
+    board; ?group_by=board is the inverse, for the Tasks tab's grouping
+    toggle. Any other value falls back to 'date'."""
+    group_mode = request.args.get('group_by', 'date')
+    if group_mode not in ('date', 'board'):
+        group_mode = 'date'
+
     google_token = db.get_google_refresh_token(request.brief_user['id'])
     folder_id = db.get_google_drive_folder_id(request.brief_user['id'])
     asana_pat = gdrive_briefs.get_asana_pat_from_config(google_token, folder_id) if google_token else db.get_asana_pat(request.brief_user['id'])
     if not asana_pat:
-        html = render_template('tasks_fragment.html', action_subsections=[], asana_pat_configured=False)
+        html = render_template('tasks_fragment.html', action_subsections=[], asana_pat_configured=False, group_mode=group_mode)
         return jsonify({'html': html, 'count': 0, 'needs_pat': True})
 
     account_projects = (
@@ -1979,12 +1987,13 @@ def api_tasks():
     )
     live_items = _fetch_live_action_items(asana_pat, account_projects, set())
     today_iso = date.today().isoformat()
-    action_subsections = group_action_items(live_items, today_iso)
+    grouper = group_action_items_by_board if group_mode == 'board' else group_action_items
+    action_subsections = grouper(live_items, today_iso)
     total_count = sum(len(g['items']) for g in action_subsections)
 
     html = render_template(
         'tasks_fragment.html', action_subsections=action_subsections,
-        asana_pat_configured=True, today_iso=today_iso,
+        asana_pat_configured=True, today_iso=today_iso, group_mode=group_mode,
     )
     return jsonify({'html': html, 'count': total_count})
 

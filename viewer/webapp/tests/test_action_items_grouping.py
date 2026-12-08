@@ -1,7 +1,7 @@
 """Tests for action_items.group_action_items — pure logic, no Flask/DB/
 network. Mirrors test_asana_discovery.py's style: hand-rolled fixtures,
 no mocking library."""
-from action_items import ACTION_SUBSECTIONS, group_action_items
+from action_items import ACTION_SUBSECTIONS, group_action_items, group_action_items_by_board
 
 
 def _item(item_key, due_on=None, is_new=False, project_name=None):
@@ -84,3 +84,38 @@ def test_action_subsections_defines_five_fixed_slugs():
     assert [s['slug'] for s in ACTION_SUBSECTIONS] == [
         'new', 'overdue', 'due-today', 'due-soon', 'no-due-date',
     ]
+
+
+def test_by_board_groups_boards_first_with_my_tasks_last():
+    items = [
+        _item('a', due_on='2026-01-10', project_name='Acme'),
+        _item('b', due_on='2026-01-10', project_name=None),
+        _item('c', due_on='2026-01-10', project_name='Zeta'),
+    ]
+    boards = group_action_items_by_board(items, today_iso='2026-01-15')
+    assert [b['name'] for b in boards] == ['Acme', 'Zeta', 'My Tasks']
+
+
+def test_by_board_splits_each_board_into_due_date_subsections():
+    items = [
+        _item('overdue-acme', due_on='2026-01-10', project_name='Acme'),
+        _item('soon-acme', due_on='2026-01-20', project_name='Acme'),
+        _item('new-zeta', is_new=True, project_name='Zeta'),
+    ]
+    boards = group_action_items_by_board(items, today_iso='2026-01-15')
+    acme = next(b for b in boards if b['name'] == 'Acme')
+    assert [s['slug'] for s in acme['subsections']] == ['overdue', 'due-soon']
+    assert [it['item_key'] for it in acme['items']] == ['overdue-acme', 'soon-acme']
+    zeta = next(b for b in boards if b['name'] == 'Zeta')
+    assert [s['slug'] for s in zeta['subsections']] == ['new']
+
+
+def test_by_board_omits_empty_subsections_and_sorts_date_items():
+    items = [
+        _item('later', due_on='2026-01-12', project_name='Acme'),
+        _item('earlier', due_on='2026-01-10', project_name='Acme'),
+    ]
+    boards = group_action_items_by_board(items, today_iso='2026-01-15')
+    acme = boards[0]
+    assert [s['slug'] for s in acme['subsections']] == ['overdue']
+    assert [it['item_key'] for it in acme['subsections'][0]['items']] == ['earlier', 'later']
