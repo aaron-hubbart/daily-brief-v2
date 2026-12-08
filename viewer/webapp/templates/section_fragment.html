@@ -60,9 +60,7 @@
       <span class="acct-card-meta">{{ item.get('content', {}).get('last_posted_label', 'No previous update found') }}</span>
     </summary>
     <div class="acct-card-body">
-      {% if buckets is none %}
-      <div class="update-preview">{{ item.get('content', {}).get('textarea', '')|format_status_buckets }}</div>
-      {% else %}
+      {% if buckets is not none %}
       <div class="update-preview">
         {% set item_checks = checked_subitems.get(item.item_key, {}) %}
         {% for bucket in buckets %}
@@ -88,6 +86,10 @@
         {% endfor %}
       </div>
       {% endif %}
+      {# No read-only preview for the un-bucketed fallback (no three-header
+         match in parse_status_buckets): it would just repeat the raw text
+         verbatim right above the editable textarea below, with no added
+         value the way the bucketed .update-preview's checkable bullets have. #}
       <textarea class="update-textarea">{{ item.get('content', {}).get('textarea', '') }}</textarea>
       <div class="update-row" data-item-key="{{ item.item_key }}" data-section="{{ section_slug }}">
         <input class="channel-input" type="text" value="{{ item.get('content', {}).get('channel_id', '') }}" readonly>
