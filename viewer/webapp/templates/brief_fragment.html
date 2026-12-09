@@ -180,7 +180,13 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
   <div class="sec-panel{% if loop.first %} active{% endif %}" data-section="{{ section.slug }}">
     <div class="sec-panel-head">
       <span class="sec-count">{{ section.count_label }}</span>
-      {% if section.slug not in ('customer-updates', 'manager-update') %}
+      {% if section.slug == 'account-recap' or section.slug == 'action-items' %}
+      {# 'meetings' shows its own Yesterday/Today refresh links inline (two
+         underlying slugs, one tab); 'manager-update' has its own per-card
+         Refresh link; 'account-recap' here still only refreshes the recap
+         narrative itself — the merged-in Customer Update draft and FYI
+         items each carry their own Refresh link too (see
+         section_fragment.html's 'account-recap-merged' branch). #}
       <a class="sec-refresh" href="claude://claude.ai/new?q={{ ('/daily-brief Refresh section:' + section.slug + ' date:' + brief_date)|urlencode }}" target="_blank" title="Regenerate this section only">Refresh</a>
       {% endif %}
     </div>

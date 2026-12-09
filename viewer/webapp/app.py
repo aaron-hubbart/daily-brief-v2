@@ -74,22 +74,43 @@ DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 # autolink_jira template filter below.
 JIRA_TICKET_RE = re.compile(r'\b([A-Z]{2,}-\d+)\b')
 
-# Fixed section slugs/labels/open-by-default, in the order they render.
-# Matches the daily-brief skill's existing section conventions.
-SECTIONS = [
-    {'slug': 'yesterday-meetings', 'label': "Yesterday's Meetings", 'open_default': True},
-    {'slug': 'account-recap', 'label': 'Account / Initiative Recap', 'open_default': True},
-    {'slug': 'today', 'label': 'Today', 'open_default': True},
-    {'slug': 'action-items', 'label': 'Action Items', 'open_default': True},
-    {'slug': 'fyi', 'label': 'FYI', 'open_default': True},
-    {'slug': 'customer-updates', 'label': 'Customer Updates', 'open_default': False},
-    {'slug': 'manager-update', 'label': 'Manager / Leadership Update', 'open_default': False},
+# The skill still writes one file per data slug below (matches its existing
+# section conventions) — this stays the set of slugs valid as a persisted
+# item's `section` (subitem-check validation, DB rows). It is deliberately
+# NOT the tab list the webapp renders; see TABS below for that.
+DATA_SECTION_SLUGS_LIST = [
+    'yesterday-meetings', 'account-recap', 'today', 'action-items',
+    'fyi', 'customer-updates', 'manager-update',
 ]
 
-# Reused everywhere a section slug needs validating against the known set
-# (e.g. api_section below, set_subitem_checked's input validation) so the
-# allowed list can't drift out of sync between call sites.
-SECTION_SLUGS = {s['slug'] for s in SECTIONS}
+# Reused everywhere a persisted item's section needs validating against the
+# known set (e.g. set_subitem_checked's input validation) so the allowed
+# list can't drift out of sync between call sites.
+SECTION_SLUGS = set(DATA_SECTION_SLUGS_LIST)
+
+# Tabs the brief page renders, in order. Fewer, less-duplicative groupings
+# than the raw data slugs above: Meetings merges Yesterday's Meetings + the
+# meeting items from Today into one tab with two subsections; Account /
+# Initiative Recap folds in the matching Customer Update draft for each
+# account card plus the FYI items (placed last, alongside the mandatory
+# General/Admin catch-all); Action Items and Manager/Leadership Update are
+# unchanged, single-slug tabs. See api_section below for the merge logic.
+TABS = [
+    {'slug': 'meetings', 'label': 'Meetings', 'open_default': True},
+    {'slug': 'account-recap', 'label': 'Account / Initiative Recap', 'open_default': True},
+    {'slug': 'action-items', 'label': 'Action Items', 'open_default': True},
+    {'slug': 'manager-update', 'label': 'Manager / Leadership Update', 'open_default': False},
+]
+TAB_SLUGS = {t['slug'] for t in TABS}
+
+# Which underlying data slugs feed each tab — used by serve_brief to decide
+# whether a tab has anything to show for a given date.
+TAB_DATA_SLUGS = {
+    'meetings': ('yesterday-meetings', 'today'),
+    'account-recap': ('account-recap', 'customer-updates', 'fyi'),
+    'action-items': ('action-items',),
+    'manager-update': ('manager-update',),
+}
 
 
 ASANA_ACTION_ITEM_PREFIX = 'action-'
@@ -1876,9 +1897,10 @@ def serve_brief(date_str):
     available = set(meta.get('available_sections', []))
 
     sections = []
-    for s in SECTIONS:
-        if s['slug'] in available or s['slug'] == 'action-items':
-            sections.append({**s, 'count_label': 'loading\u2026'})
+    for t in TABS:
+        needed = TAB_DATA_SLUGS[t['slug']]
+        if t['slug'] == 'action-items' or any(slug in available for slug in needed):
+            sections.append({**t, 'count_label': 'loading\u2026'})
 
     logger.info('serve_brief: date=%s meta=%.1fs sections=%d total=%.1fs',
                 date_str, t_meta - t0, len(sections), time.monotonic() - t0)
@@ -2045,16 +2067,34 @@ def set_task_due_date(item_key):
     return jsonify({'status': 'ok', 'asana_synced': ok})
 
 
+def _get_subitem_checks_safe(date_str, data_slug):
+    """db.get_subitem_checks for one data slug, defaulting to {} on any DB
+    hiccup so a merged tab's render never breaks over subcheck state for
+    one of its several underlying slugs."""
+    brief_day = db.get_brief_day(request.brief_user['id'], date_str)
+    if not brief_day:
+        return {}
+    try:
+        return db.get_subitem_checks(brief_day['id'], data_slug) or {}
+    except Exception as e:
+        logger.error(f'get_subitem_checks failed for date={date_str} slug={data_slug}: {e}', exc_info=True)
+        return {}
+
+
 @app.route('/api/brief/<date_str>/section/<slug>')
 @login_required
 def api_section(date_str, slug):
-    """Returns pre-rendered HTML for a single brief section. Called by the
-    client-side progressive loader which fires parallel fetches for each
-    section, so sections appear on the page as their individual Drive
-    downloads complete rather than waiting for all of them."""
+    """Returns pre-rendered HTML for one tab. Called by the client-side
+    progressive loader which fires parallel fetches for each tab, so tabs
+    appear on the page as their individual Drive downloads complete rather
+    than waiting for all of them.
+
+    `slug` is a TAB slug (see TABS/TAB_DATA_SLUGS above), not necessarily a
+    single data slug — 'meetings' and 'account-recap' each merge content
+    from more than one underlying data slug into one rendered tab."""
     if not DATE_RE.match(date_str):
         abort(400)
-    if slug not in SECTION_SLUGS:
+    if slug not in TAB_SLUGS:
         abort(404)
 
     t0 = time.monotonic()
@@ -2063,55 +2103,101 @@ def api_section(date_str, slug):
     if not google_token:
         return jsonify({'html': '', 'count': 0})
 
-    items = gdrive_briefs.read_section(date_str, slug, google_token, folder_id) or []
-    if slug == 'customer-updates':
-        items.sort(key=lambda x: (x.get('title') or '').lower())
-    t_read = time.monotonic()
-
     today_iso = date.today().isoformat()
 
-    # Per-bullet/sub-item checked state (bucket bullets, Action Items list
-    # entries, the Manager Update "drafted" box) — keyed by item_key then
-    # subitem_key. Every other slug gets an empty dict (no-op for templates
-    # that don't look at it). 'today' is deliberately excluded — its
-    # section_fragment.html branch has no .subcheck markup, so looking up
-    # its subitem checks would just be a wasted query every load.
-    checked_subitems = {}
-    if slug in ('customer-updates', 'account-recap', 'manager-update'):
-        brief_day = db.get_brief_day(request.brief_user['id'], date_str)
-        if brief_day:
-            try:
-                checked_subitems = db.get_subitem_checks(brief_day['id'], slug)
-            except Exception as e:
-                # A DB hiccup here shouldn't break rendering for sections
-                # that don't even use subchecks (e.g. Drive-only sections
-                # sharing this code path) — fall back to "nothing checked"
-                # for this request rather than letting the exception
-                # propagate out of the route.
-                logger.error(f'get_subitem_checks failed for date={date_str} slug={slug}: {e}', exc_info=True)
-                checked_subitems = {}
+    if slug == 'meetings':
+        yesterday_items = gdrive_briefs.read_section(date_str, 'yesterday-meetings', google_token, folder_id) or []
+        today_items = gdrive_briefs.read_section(date_str, 'today', google_token, folder_id) or []
+        t_read = time.monotonic()
+        html = render_template(
+            'section_fragment.html',
+            section_slug='meetings-merged',
+            yesterday_items=yesterday_items,
+            today_items=today_items,
+            section_items=[],
+            action_subsections=[],
+            asana_pat_configured=False,
+            brief_date=date_str,
+            today_iso=today_iso,
+            checked_subitems={},
+        )
+        count = len(yesterday_items) + len(today_items)
 
-    # Action Items gets special handling — the brief-file items render
-    # immediately; the live Asana pull is a separate async call.
-    if slug == 'action-items':
+    elif slug == 'account-recap':
+        recap_items = gdrive_briefs.read_section(date_str, 'account-recap', google_token, folder_id) or []
+        customer_update_items = gdrive_briefs.read_section(date_str, 'customer-updates', google_token, folder_id) or []
+        fyi_items = gdrive_briefs.read_section(date_str, 'fyi', google_token, folder_id) or []
+        t_read = time.monotonic()
+
+        # Correlate each Customer Update draft to its Account Recap card by
+        # account slug (recap-{slug} vs cust-update-{slug} — see
+        # daily-brief-generation/references/item-sync.md's item_key
+        # conventions) so the draft renders inside the matching card
+        # instead of as its own, duplicate tab entry.
+        customer_updates_by_slug = {
+            it['item_key'][len('cust-update-'):]: it
+            for it in customer_update_items
+            if it.get('item_key', '').startswith('cust-update-')
+        }
+        # Every recap card's matching draft (if any) renders inside that
+        # card — see the template's 'account-recap-merged' branch. A draft
+        # whose account slug doesn't match any recap card (shouldn't happen
+        # in practice, but the two sections are written independently) is
+        # never silently dropped: it still renders, as its own card, after
+        # the main list.
+        recap_slugs = {
+            it['item_key'][len('recap-'):]
+            for it in recap_items
+            if it.get('item_key', '').startswith('recap-')
+        }
+        orphan_customer_updates = [
+            it for slug_, it in customer_updates_by_slug.items() if slug_ not in recap_slugs
+        ]
+
+        checked_subitems = {}
+        checked_subitems.update(_get_subitem_checks_safe(date_str, 'account-recap'))
+        checked_subitems.update(_get_subitem_checks_safe(date_str, 'customer-updates'))
+
+        html = render_template(
+            'section_fragment.html',
+            section_slug='account-recap-merged',
+            section_items=recap_items,
+            customer_updates_by_slug=customer_updates_by_slug,
+            orphan_customer_updates=orphan_customer_updates,
+            fyi_items=fyi_items,
+            action_subsections=[],
+            asana_pat_configured=False,
+            brief_date=date_str,
+            today_iso=today_iso,
+            checked_subitems=checked_subitems,
+        )
+        count = len(recap_items) + len(fyi_items)
+
+    elif slug == 'action-items':
+        items = gdrive_briefs.read_section(date_str, 'action-items', google_token, folder_id) or []
+        t_read = time.monotonic()
         asana_pat = gdrive_briefs.get_asana_pat_from_config(google_token, folder_id) if google_token else db.get_asana_pat(request.brief_user['id'])
         new_only = [it for it in items if (it.get('content') or {}).get('is_new')]
         action_subsections = group_action_items(new_only, today_iso)
         html = render_template(
             'section_fragment.html',
-            section_slug=slug,
+            section_slug='action-items',
             section_items=items,
             action_subsections=action_subsections,
             asana_pat_configured=bool(asana_pat),
             brief_date=date_str,
             today_iso=today_iso,
-            checked_subitems=checked_subitems,
+            checked_subitems={},
         )
         count = sum(len(g['items']) for g in action_subsections)
-    else:
+
+    else:  # manager-update
+        items = gdrive_briefs.read_section(date_str, 'manager-update', google_token, folder_id) or []
+        t_read = time.monotonic()
+        checked_subitems = _get_subitem_checks_safe(date_str, 'manager-update')
         html = render_template(
             'section_fragment.html',
-            section_slug=slug,
+            section_slug='manager-update',
             section_items=items,
             action_subsections=[],
             asana_pat_configured=False,
