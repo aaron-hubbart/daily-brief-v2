@@ -1056,7 +1056,10 @@ def auth_google_callback():
             return 'Failed to store Google token', 500
 
         logger.info(f'Stored Google refresh token for user {request.brief_user["email"]}')
-        _migrate_asana_pat_to_drive(request.brief_user['id'], refresh_token)
+        try:
+            _migrate_asana_pat_to_drive(request.brief_user['id'], refresh_token)
+        except Exception as e:
+            logger.error(f'Asana PAT migration failed (Drive connection is unaffected): {e}', exc_info=True)
 
         # Redirect back to index
         session.pop('google_oauth_state', None)
