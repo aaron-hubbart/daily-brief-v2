@@ -1133,6 +1133,34 @@ def _list_all_files_in_shared_drive(drive, query: str, fields: str = 'files(id,n
             return files
 
 
+def _list_account_folder_contents(
+    drive, account_folder_id: str, mime_filter: str = '',
+    fields: str = 'files(id,name)',
+) -> List[Dict]:
+    """List files directly inside an account's Drive folder, plus files
+    inside its 'CGF' (Claude Generated Files) subfolder if one exists.
+    Skills write Context docs and environments.json files directly into
+    the account folder, but files that already existed before CGF was
+    introduced were moved into that subfolder — so a lookup scoped to
+    direct children only would silently miss them."""
+    base_query = f"parents='{account_folder_id}' and trashed=false"
+    query = f"{base_query} and {mime_filter}" if mime_filter else base_query
+    files = _list_all_files_in_shared_drive(drive, query, fields=fields)
+
+    cgf_query = (
+        f"parents='{account_folder_id}' and name='CGF' "
+        f"and mimeType='application/vnd.google-apps.folder' and trashed=false"
+    )
+    cgf_folders = _list_all_files_in_shared_drive(drive, cgf_query, fields='files(id)')
+    if cgf_folders:
+        cgf_query_inner = f"parents='{cgf_folders[0]['id']}' and trashed=false"
+        if mime_filter:
+            cgf_query_inner = f"{cgf_query_inner} and {mime_filter}"
+        files += _list_all_files_in_shared_drive(drive, cgf_query_inner, fields=fields)
+
+    return files
+
+
 _LEGAL_SUFFIX_RE = re.compile(r'\b(inc|llc|ltd|corp|corporation|co)\b')
 
 
@@ -1359,12 +1387,10 @@ def find_account_context_doc(drive, account_name: str) -> Optional[Dict]:
         return None
     account_folder_id, matched_name = match
 
-    query = (
-        f"parents='{account_folder_id}' and trashed=false "
-        f"and mimeType='application/vnd.google-apps.document'"
-    )
-    candidates = _list_all_files_in_shared_drive(
-        drive, query, fields='files(id,name,modifiedTime,webViewLink)')
+    candidates = _list_account_folder_contents(
+        drive, account_folder_id,
+        mime_filter="mimeType='application/vnd.google-apps.document'",
+        fields='files(id,name,modifiedTime,webViewLink)')
 
     expected = f'{matched_name} Context'
     doc = next((f for f in candidates if f['name'].strip() == expected), None)
@@ -1522,8 +1548,7 @@ def read_account_environments(
             return _account_not_found_error(account_name)
         account_folder_id, matched_name = match
 
-        query = f"parents='{account_folder_id}' and trashed=false"
-        existing_files = _list_all_files_in_shared_drive(drive, query)
+        existing_files = _list_account_folder_contents(drive, account_folder_id)
         name_candidates = [matched_name, account_name] + ([alt_name] if alt_name else [])
         file_match = _find_account_file(existing_files, name_candidates, '-environments.json')
         if not file_match:
@@ -1569,8 +1594,7 @@ def write_account_environments(
             return _account_not_found_error(account_name)
         account_folder_id, matched_name = match
 
-        query = f"parents='{account_folder_id}' and trashed=false"
-        existing_files = _list_all_files_in_shared_drive(drive, query)
+        existing_files = _list_account_folder_contents(drive, account_folder_id)
         name_candidates = [matched_name, account_name] + ([alt_name] if alt_name else [])
         existing = _find_account_file(existing_files, name_candidates, '-environments.json')
         file_name = existing['name'] if existing else f'{matched_name}-environments.json'
