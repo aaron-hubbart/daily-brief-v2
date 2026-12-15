@@ -407,10 +407,10 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
    Environments' own toast-container/.toast CSS and showToast()/esc()/escAttr()
    JS were dropped/renamed the same way -- see the JS section below. a.back's
    own top-of-page "Back to briefs" link was dropped (the sidebar replaces
-   it), but the class is still used by the in-app "← <customer>" link
-   inside renderTeamDetail(), so the rule stays. */
-#area-content a.back{font-size:12px;color:var(--accent-t);text-decoration:none;}
-#area-content a.back:hover{text-decoration:underline;}
+   it); its in-app "← <customer>" team-detail back-link is gone too now that
+   meetings/health/ES activities render inline in the team's own detail pane
+   instead of a separate page, so the .a.back rule isn't carried over here
+   either. */
 #area-content select,#area-content input[type="text"],#area-content input[type="date"],#area-content input[type="number"],#area-content textarea{font-family:var(--font);font-size:12px;padding:4px 8px;border:1px solid var(--border-strong);border-radius:var(--r);background:var(--surface);color:var(--t1);}
 #area-content textarea{width:100%;min-height:52px;resize:vertical;}
 #area-content .btn{font-size:11px;font-weight:500;padding:4px 10px;border-radius:var(--r);border:.5px solid var(--border-strong);background:var(--surface);color:var(--t2);cursor:pointer;}
@@ -472,7 +472,9 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
 #area-content .pending-env-chip button{border:none;background:none;color:inherit;cursor:pointer;font-size:13px;line-height:1;padding:0;}
 #area-content .save-status{font-size:11.5px;color:var(--t3);}
 #area-content .env-master-detail{display:flex;border:1px solid var(--border);border-radius:var(--r);overflow:hidden;}
-#area-content .env-list{width:220px;flex:0 0 220px;border-right:1px solid var(--border);padding:6px 0;max-height:70vh;overflow-y:auto;}
+#area-content .env-list{width:220px;flex:0 0 220px;padding:6px 0;max-height:70vh;overflow-y:auto;}
+#area-content .env-master-detail-resizer{flex:0 0 5px;cursor:col-resize;background:var(--border);}
+#area-content .env-master-detail-resizer:hover,#area-content .env-master-detail-resizer.resizing{background:var(--accent);}
 #area-content .env-list-group-head{padding:10px 12px 4px;font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--t3);}
 #area-content .env-list-row{display:flex;align-items:center;gap:8px;padding:7px 12px;cursor:pointer;font-size:12.5px;}
 #area-content .env-list-row:hover{background:var(--surface2);}
@@ -3679,8 +3681,6 @@ function toggleDpAcBody(headEl) {
 let STATE = null;
 let CURRENT = null;
 let envDirty = false;
-let VIEW = 'customer';
-let CURRENT_TEAM_ID = null;
 // Teams/Environments/Use-cases panel view state: 'detail' (master-detail
 // list + tabbed editor, the default) or 'glance' (teams-and-health topology
 // diagram covering environments and use cases too). Persisted across
@@ -3691,6 +3691,16 @@ let envViewMode = localStorage.getItem('env-tab:view-mode') || 'detail';
 // {type: 'team'|'environment'|'usecase'|'new-team', idx: number} or null.
 let selectedItem = null;
 let envDetailTab = 'overview'; // only meaningful when selectedItem.type === 'environment'
+
+// Width of the list column in the master-detail view, user-adjustable via
+// the drag handle between it and the detail pane (see wireMasterDetailResizer).
+// Persisted across customers/sessions since it's a UI preference.
+const ENV_LIST_WIDTH_MIN = 160;
+const ENV_LIST_WIDTH_MAX = 480;
+function clampEnvListWidth(w) {
+  return Math.min(ENV_LIST_WIDTH_MAX, Math.max(ENV_LIST_WIDTH_MIN, w));
+}
+let envListWidth = clampEnvListWidth(parseInt(localStorage.getItem('env-tab:list-width'), 10) || 220);
 // Set from the mount AbortController signal (AREAS.environments.mount,
 // same pattern mountDayPlan's dpMountSignal already used) -- threaded into
 // renderPortfolio/selectCustomer/saveAll's fetches below so navigating away
@@ -3980,7 +3990,6 @@ function renderCustomerSelect() {
 }
 
 async function onCustomerChange() {
-  VIEW = 'customer';
   const select = document.getElementById('customer-select');
   const next = select.value;
   if (envDirty && !confirm('You have unsaved changes for ' + CURRENT + '. Discard them and switch customer?')) {
@@ -4076,6 +4085,38 @@ function renderCustomer() {
   `;
   wireTeamCheckboxes();
   wireNewEnvSelect();
+  wireMasterDetailResizer();
+}
+
+// Lets the user drag the handle between the master-detail list and detail
+// panes to resize the list column. Manipulates the live DOM directly while
+// dragging (no re-render) so list/detail content doesn't flicker or reset
+// scroll position mid-drag; the width is only read back and persisted once
+// the drag ends.
+function wireMasterDetailResizer() {
+  const resizer = document.querySelector('.env-master-detail-resizer');
+  const list = document.querySelector('.env-list');
+  if (!resizer || !list) return;
+  resizer.addEventListener('mousedown', function(e) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = list.getBoundingClientRect().width;
+    resizer.classList.add('resizing');
+    document.body.style.userSelect = 'none';
+    function onMove(moveEvt) {
+      list.style.flex = `0 0 ${clampEnvListWidth(startWidth + (moveEvt.clientX - startX))}px`;
+    }
+    function onUp() {
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+      resizer.classList.remove('resizing');
+      document.body.style.userSelect = '';
+      envListWidth = clampEnvListWidth(Math.round(list.getBoundingClientRect().width));
+      localStorage.setItem('env-tab:list-width', String(envListWidth));
+    }
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  });
 }
 
 function wireTeamCheckboxes() {
@@ -4100,7 +4141,12 @@ function healthBadgeHtml(health) {
 }
 
 // Detail-pane rendering for a selected team: the same fields the old
-// always-rendered team card showed, now shown only for the selected team.
+// always-rendered team card showed, plus -- folded into this same pane
+// rather than a separate page -- the onboarding/renewal dates, health,
+// key meetings, and ES activities that used to live behind a "View
+// meetings & health" link to renderTeamDetail(). Each of those is its own
+// collapsible subsection (see collapsibleSectionHtml) so the pane stays
+// scannable instead of showing everything at once.
 function teamDetailHtml(team, idx) {
   const exemptNote = team.exempt ? '<div class="empty" style="padding:4px 0;">Exempt — membership only, not tracked for meetings/health</div>' : '';
   return `
@@ -4119,7 +4165,6 @@ function teamDetailHtml(team, idx) {
       <label style="font-size:11.5px;font-weight:500;display:inline-flex;align-items:center;gap:4px;">Open issues
         <input type="number" min="0" style="width:60px;" value="${team.open_issues === null ? '' : team.open_issues}" onchange="updateTeamField(${idx}, 'open_issues', this.value === '' ? null : parseInt(this.value, 10))">
       </label>
-      ${team.exempt ? '' : `<button type="button" class="btn" data-team-id="${escAttrEnv(team.id)}" onclick="renderTeamDetail(this.dataset.teamId)">View meetings &amp; health</button>`}
     </div>
     ${exemptNote}
     <div class="field"><label>Notes</label><textarea onchange="updateTeamField(${idx}, 'notes', this.value)">${escEnv(team.notes || '')}</textarea></div>
@@ -4127,6 +4172,110 @@ function teamDetailHtml(team, idx) {
       <label>Members</label>
       ${memberRowsHtml(idx, team.members)}
     </div>
+    ${team.exempt ? '' : teamMeetingsHtml(team, idx)}
+  `;
+}
+
+// Minimal per-team collapse state for the subsections teamMeetingsHtml
+// folds into the team detail pane -- keyed by team id + section name, open
+// vs. collapsed only. Deliberately not the cross-cutting expandedIds system
+// the old per-type cards used (removed along with them): that one tracked
+// arbitrary ids shared across teams/environments/use cases, which this
+// doesn't need.
+let openTeamSections = new Set();
+
+function teamSectionKey(teamId, section) {
+  return teamId + ':' + section;
+}
+
+function toggleTeamSection(teamId, section) {
+  const key = teamSectionKey(teamId, section);
+  if (openTeamSections.has(key)) openTeamSections.delete(key);
+  else openTeamSections.add(key);
+  renderCustomer();
+}
+
+function collapsibleSectionHtml(teamId, section, title, bodyHtml, extraHeadHtml) {
+  const open = openTeamSections.has(teamSectionKey(teamId, section));
+  return `
+    <div class="env-subsection">
+      <div class="env-subsection-head" style="cursor:pointer;" data-team-id="${escAttrEnv(teamId)}" data-section="${section}" onclick="toggleTeamSection(this.dataset.teamId, this.dataset.section)">
+        <span><span class="caret-btn" aria-hidden="true">${open ? '▾' : '▸'}</span>${title}</span>
+        ${extraHeadHtml || ''}
+      </div>
+      ${open ? `<div class="env-subsection-body">${bodyHtml}</div>` : ''}
+    </div>
+  `;
+}
+
+// Onboarding/renewal dates, health, key meetings, and ES activities for the
+// given team, each as its own collapsible subsection -- this is the content
+// that used to live behind renderTeamDetail()'s separate "View meetings &
+// health" page.
+function teamMeetingsHtml(team, idx) {
+  const teamId = team.id;
+  const c = STATE.customers[CURRENT];
+  const health = team.health || {level: 'Green', reasons: []};
+  const reasonsHtml = health.reasons.length
+    ? `<ul>${health.reasons.map(r => `<li>${escEnv(r)}</li>`).join('')}</ul>`
+    : '<div class="empty" style="padding:4px 0;">No issues</div>';
+
+  // Interpolating an id into a quoted JS-string argument inside an
+  // onclick/onchange attribute is unsafe: the browser decodes HTML
+  // entities in attribute values *before* compiling the handler as JS, so
+  // escAttrEnv()'s entity-encoding of a quote doesn't protect against a
+  // value that itself contains one (see wireTeamCheckboxes' comment for
+  // the same issue elsewhere in this file). Every id below is instead
+  // passed via a data-* attribute and read back with this.dataset.
+  const oneTimeRowsHtml = (STATE.meeting_catalog || []).filter(m => m.category === 'one_time').map(entry => {
+    const row = getOrCreateMeetingRow(teamId, entry.id);
+    const ids = `data-team-id="${escAttrEnv(teamId)}" data-meeting-type-id="${escAttrEnv(entry.id)}"`;
+    return `
+      <div class="meeting-row">
+        <div class="mtg-name">${escEnv(entry.name)}</div>
+        <div class="mtg-field"><span>Status</span><select ${ids} onchange="updateMeetingField(this.dataset.teamId, this.dataset.meetingTypeId, 'status', this.value)">
+          ${['not_scheduled', 'scheduled', 'occurred'].map(v => `<option value="${v}" ${row.status === v ? 'selected' : ''}>${v}</option>`).join('')}
+        </select></div>
+        <div class="mtg-field"><span>Scheduled</span><input type="date" ${ids} value="${escAttrEnv(row.scheduled_date)}" onchange="updateMeetingField(this.dataset.teamId, this.dataset.meetingTypeId, 'scheduled_date', this.value)"></div>
+        <div class="mtg-field"><span>Occurred</span><input type="date" ${ids} value="${escAttrEnv(row.occurred_date)}" onchange="updateMeetingField(this.dataset.teamId, this.dataset.meetingTypeId, 'occurred_date', this.value)"></div>
+      </div>`;
+  }).join('') || '<div class="empty" style="padding:4px 0;">No one-time meetings defined</div>';
+
+  const recurringRowsHtml = (STATE.meeting_catalog || []).filter(m => m.category === 'recurring').map(entry => {
+    const row = getOrCreateMeetingRow(teamId, entry.id);
+    const ids = `data-team-id="${escAttrEnv(teamId)}" data-meeting-type-id="${escAttrEnv(entry.id)}"`;
+    const inapplicable = (team.inapplicable_meeting_types || []).includes(entry.id);
+    const applicableField = entry.default_requirement !== 'required'
+      ? `<div class="mtg-field"><span>Applicable</span><input type="checkbox" ${ids} ${inapplicable ? '' : 'checked'} onchange="toggleMeetingApplicable(this.dataset.teamId, this.dataset.meetingTypeId, !this.checked)"></div>`
+      : '';
+    return `
+      <div class="meeting-row">
+        <div class="mtg-name">${escEnv(entry.name)}<span class="env-badge">${escEnv(entry.default_requirement)}</span></div>
+        ${applicableField}
+        <div class="mtg-field"><span>Standing schedule</span><input type="text" ${ids} value="${escAttrEnv(row.standing_schedule)}" onchange="updateMeetingField(this.dataset.teamId, this.dataset.meetingTypeId, 'standing_schedule', this.value)"></div>
+        <div class="mtg-field"><span>Last held</span><input type="date" ${ids} value="${escAttrEnv(row.last_held_date)}" onchange="updateMeetingField(this.dataset.teamId, this.dataset.meetingTypeId, 'last_held_date', this.value)"></div>
+      </div>`;
+  }).join('') || '<div class="empty" style="padding:4px 0;">No recurring meetings defined</div>';
+
+  const activitiesHtml = c.es_activities.filter(a => a.team_id === teamId).map(a => `
+    <div class="field" data-activity-id="${escAttrEnv(a.id)}">
+      <input type="text" value="${escAttrEnv(a.label)}" onchange="updateEsActivityField(this.closest('[data-activity-id]').dataset.activityId, 'label', this.value)">
+      <select onchange="updateEsActivityField(this.closest('[data-activity-id]').dataset.activityId, 'status', this.value)">
+        ${['not_done', 'done'].map(v => `<option value="${v}" ${a.status === v ? 'selected' : ''}>${v}</option>`).join('')}
+      </select>
+      <label>Last updated <input type="date" value="${escAttrEnv(a.last_updated)}" onchange="updateEsActivityField(this.closest('[data-activity-id]').dataset.activityId, 'last_updated', this.value)"></label>
+      <button type="button" class="btn danger" onclick="removeEsActivity(this.closest('[data-activity-id]').dataset.activityId)">Remove</button>
+    </div>`).join('') || '<div class="empty" style="padding:4px 0;">No ES activities yet</div>';
+
+  return `
+    <div class="field-grid">
+      <div><label>Onboarding date</label><input type="date" value="${escAttrEnv(team.onboarding_date)}" onchange="updateTeamField(${idx}, 'onboarding_date', this.value)"></div>
+      <div><label>Renewal date</label><input type="date" value="${escAttrEnv(team.renewal_date)}" onchange="updateTeamField(${idx}, 'renewal_date', this.value)"></div>
+    </div>
+    ${collapsibleSectionHtml(teamId, 'health', `Health: ${escEnv(health.level)}`, reasonsHtml)}
+    ${collapsibleSectionHtml(teamId, 'meetings-onetime', 'Key Meetings &mdash; One-time (ES101 Onboarding)', oneTimeRowsHtml)}
+    ${collapsibleSectionHtml(teamId, 'meetings-recurring', 'Key Meetings &mdash; Recurring', recurringRowsHtml)}
+    ${collapsibleSectionHtml(teamId, 'es-activities', 'ES Activities', activitiesHtml, `<button type="button" class="btn primary" data-team-id="${escAttrEnv(teamId)}" onclick="event.stopPropagation(); addEsActivity(this.dataset.teamId)">Add activity</button>`)}
   `;
 }
 
@@ -4335,7 +4484,7 @@ function updateMeetingField(teamId, meetingTypeId, field, value) {
   const row = getOrCreateMeetingRow(teamId, meetingTypeId);
   row[field] = value;
   markEnvironmentsDirty();
-  renderTeamDetail(teamId);
+  renderCustomer();
 }
 
 function toggleMeetingApplicable(teamId, meetingTypeId, inapplicable) {
@@ -4344,118 +4493,28 @@ function toggleMeetingApplicable(teamId, meetingTypeId, inapplicable) {
   if (inapplicable) set.add(meetingTypeId); else set.delete(meetingTypeId);
   team.inapplicable_meeting_types = Array.from(set);
   markEnvironmentsDirty();
-  renderTeamDetail(teamId);
+  renderCustomer();
 }
 
 function addEsActivity(teamId) {
   const activity = normalizeEsActivity({team_id: teamId, label: 'New activity'});
   STATE.customers[CURRENT].es_activities.push(activity);
   markEnvironmentsDirty();
-  renderTeamDetail(teamId);
+  renderCustomer();
 }
 
 function updateEsActivityField(activityId, field, value) {
   const activity = STATE.customers[CURRENT].es_activities.find(a => a.id === activityId);
   activity[field] = value;
   markEnvironmentsDirty();
-  renderTeamDetail(CURRENT_TEAM_ID);
+  renderCustomer();
 }
 
 function removeEsActivity(activityId) {
   const c = STATE.customers[CURRENT];
   c.es_activities = c.es_activities.filter(a => a.id !== activityId);
   markEnvironmentsDirty();
-  renderTeamDetail(CURRENT_TEAM_ID);
-}
-
-function renderTeamDetail(teamId) {
-  VIEW = 'team';
-  CURRENT_TEAM_ID = teamId;
-  const c = STATE.customers[CURRENT];
-  const idx = c.teams.findIndex(t => t.id === teamId);
-  const team = c.teams[idx];
-  const content = document.getElementById('content');
-
-  const health = team.health || {level: 'Green', reasons: []};
-  const reasonsHtml = health.reasons.length
-    ? `<ul>${health.reasons.map(r => `<li>${escEnv(r)}</li>`).join('')}</ul>`
-    : '<div class="empty" style="padding:4px 0;">No issues</div>';
-
-  // Interpolating an id into a quoted JS-string argument inside an
-  // onclick/onchange attribute is unsafe: the browser decodes HTML
-  // entities in attribute values *before* compiling the handler as JS, so
-  // escAttrEnv()'s entity-encoding of a quote doesn't protect against a
-  // value that itself contains one (see wireTeamCheckboxes' comment for
-  // the same issue elsewhere in this file). Every id below is instead
-  // passed via a data-* attribute and read back with this.dataset.
-  const oneTimeRowsHtml = (STATE.meeting_catalog || []).filter(m => m.category === 'one_time').map(entry => {
-    const row = getOrCreateMeetingRow(teamId, entry.id);
-    const ids = `data-team-id="${escAttrEnv(teamId)}" data-meeting-type-id="${escAttrEnv(entry.id)}"`;
-    return `
-      <div class="meeting-row">
-        <div class="mtg-name">${escEnv(entry.name)}</div>
-        <div class="mtg-field"><span>Status</span><select ${ids} onchange="updateMeetingField(this.dataset.teamId, this.dataset.meetingTypeId, 'status', this.value)">
-          ${['not_scheduled', 'scheduled', 'occurred'].map(v => `<option value="${v}" ${row.status === v ? 'selected' : ''}>${v}</option>`).join('')}
-        </select></div>
-        <div class="mtg-field"><span>Scheduled</span><input type="date" ${ids} value="${escAttrEnv(row.scheduled_date)}" onchange="updateMeetingField(this.dataset.teamId, this.dataset.meetingTypeId, 'scheduled_date', this.value)"></div>
-        <div class="mtg-field"><span>Occurred</span><input type="date" ${ids} value="${escAttrEnv(row.occurred_date)}" onchange="updateMeetingField(this.dataset.teamId, this.dataset.meetingTypeId, 'occurred_date', this.value)"></div>
-      </div>`;
-  }).join('') || '<div class="empty" style="padding:4px 0;">No one-time meetings defined</div>';
-
-  const recurringRowsHtml = (STATE.meeting_catalog || []).filter(m => m.category === 'recurring').map(entry => {
-    const row = getOrCreateMeetingRow(teamId, entry.id);
-    const ids = `data-team-id="${escAttrEnv(teamId)}" data-meeting-type-id="${escAttrEnv(entry.id)}"`;
-    const inapplicable = (team.inapplicable_meeting_types || []).includes(entry.id);
-    const applicableField = entry.default_requirement !== 'required'
-      ? `<div class="mtg-field"><span>Applicable</span><input type="checkbox" ${ids} ${inapplicable ? '' : 'checked'} onchange="toggleMeetingApplicable(this.dataset.teamId, this.dataset.meetingTypeId, !this.checked)"></div>`
-      : '';
-    return `
-      <div class="meeting-row">
-        <div class="mtg-name">${escEnv(entry.name)}<span class="env-badge">${escEnv(entry.default_requirement)}</span></div>
-        ${applicableField}
-        <div class="mtg-field"><span>Standing schedule</span><input type="text" ${ids} value="${escAttrEnv(row.standing_schedule)}" onchange="updateMeetingField(this.dataset.teamId, this.dataset.meetingTypeId, 'standing_schedule', this.value)"></div>
-        <div class="mtg-field"><span>Last held</span><input type="date" ${ids} value="${escAttrEnv(row.last_held_date)}" onchange="updateMeetingField(this.dataset.teamId, this.dataset.meetingTypeId, 'last_held_date', this.value)"></div>
-      </div>`;
-  }).join('') || '<div class="empty" style="padding:4px 0;">No recurring meetings defined</div>';
-
-  const activitiesHtml = c.es_activities.filter(a => a.team_id === teamId).map(a => `
-    <div class="field" data-activity-id="${escAttrEnv(a.id)}">
-      <input type="text" value="${escAttrEnv(a.label)}" onchange="updateEsActivityField(this.closest('[data-activity-id]').dataset.activityId, 'label', this.value)">
-      <select onchange="updateEsActivityField(this.closest('[data-activity-id]').dataset.activityId, 'status', this.value)">
-        ${['not_done', 'done'].map(v => `<option value="${v}" ${a.status === v ? 'selected' : ''}>${v}</option>`).join('')}
-      </select>
-      <label>Last updated <input type="date" value="${escAttrEnv(a.last_updated)}" onchange="updateEsActivityField(this.closest('[data-activity-id]').dataset.activityId, 'last_updated', this.value)"></label>
-      <button type="button" class="btn danger" onclick="removeEsActivity(this.closest('[data-activity-id]').dataset.activityId)">Remove</button>
-    </div>`).join('') || '<div class="empty" style="padding:4px 0;">No ES activities yet</div>';
-
-  content.innerHTML = `
-    <a class="back" href="#" onclick="VIEW='customer'; renderCustomer(); return false;">&larr; ${escEnv(CURRENT)}</a>
-    <h2>${escEnv(team.name)}</h2>
-    <div class="field"><label>Onboarding date</label><input type="date" value="${escAttrEnv(team.onboarding_date)}" onchange="updateTeamField(${idx}, 'onboarding_date', this.value)"></div>
-    <div class="field"><label>Renewal date</label><input type="date" value="${escAttrEnv(team.renewal_date)}" onchange="updateTeamField(${idx}, 'renewal_date', this.value)"></div>
-
-    <div class="env-subsection">
-      <div class="env-subsection-head">Health: ${escEnv(health.level)}</div>
-      <div class="env-subsection-body">${reasonsHtml}</div>
-    </div>
-
-    <div class="env-subsection">
-      <div class="env-subsection-head">Key Meetings &mdash; One-time (ES101 Onboarding)</div>
-      <div class="env-subsection-body">${oneTimeRowsHtml}</div>
-    </div>
-
-    <div class="env-subsection">
-      <div class="env-subsection-head">Key Meetings &mdash; Recurring</div>
-      <div class="env-subsection-body">${recurringRowsHtml}</div>
-    </div>
-
-    <div class="env-subsection">
-      <div class="env-subsection-head">ES Activities
-        <button type="button" class="btn primary" data-team-id="${escAttrEnv(teamId)}" onclick="addEsActivity(this.dataset.teamId)">Add activity</button>
-      </div>
-      <div class="env-subsection-body">${activitiesHtml}</div>
-    </div>
-  `;
+  renderCustomer();
 }
 
 function teamHealthColor(health) {
@@ -4525,7 +4584,8 @@ function combinedMasterDetailHtml(c) {
   const detailHtml = combinedDetailHtml(c);
   return `
     <div class="env-master-detail">
-      <div class="env-list">${listHtml}</div>
+      <div class="env-list" style="flex:0 0 ${envListWidth}px;">${listHtml}</div>
+      <div class="env-master-detail-resizer" title="Drag to resize"></div>
       <div class="env-detail">${detailHtml}</div>
     </div>
   `;
@@ -5096,11 +5156,7 @@ async function saveAll() {
     if (refreshed.ok) {
       STATE.customers[CURRENT] = await refreshed.json();
       ensureCustomer(CURRENT);
-      if (VIEW === 'team' && CURRENT_TEAM_ID) {
-        renderTeamDetail(CURRENT_TEAM_ID);
-      } else {
-        renderCustomer();
-      }
+      renderCustomer();
     }
   } catch(e) {
     if (envMountSignal && envMountSignal.aborted) return; // navigated away mid-save — bail out silently
