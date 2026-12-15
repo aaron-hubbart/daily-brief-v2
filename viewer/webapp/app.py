@@ -1683,7 +1683,12 @@ def api_environments_portfolio_health():
         return jsonify({'customers': []})  # needs_pat / error — Portfolio view just shows empty, same as today's customer dropdown
 
     google_token = db.get_google_refresh_token(request.brief_user['id'])
-    read_fn = (lambda name: gdrive_briefs.read_account_environments(google_token, name)) if google_token else (lambda name: None)
+    shared_accounts = (gdrive_briefs.read_shared_account_config(google_token) or {}).get('accounts', []) if google_token else []
+    read_fn = (
+        (lambda name: gdrive_briefs.read_account_environments(
+            google_token, name, gdrive_briefs.alt_account_name(name, shared_accounts),
+        )) if google_token else (lambda name: None)
+    )
     customers = es_health.build_portfolio_rollup(scope['in_scope_customers'], read_fn)
 
     payload = {'customers': customers}
@@ -1708,7 +1713,9 @@ def api_environments_account(account_name):
     google_token = db.get_google_refresh_token(request.brief_user['id'])
     if not google_token:
         return jsonify({'error': 'Google Drive not connected'}), 400
-    result = gdrive_briefs.read_account_environments(google_token, account_name)
+    shared_accounts = (gdrive_briefs.read_shared_account_config(google_token) or {}).get('accounts', [])
+    alt_name = gdrive_briefs.alt_account_name(account_name, shared_accounts)
+    result = gdrive_briefs.read_account_environments(google_token, account_name, alt_name)
     if result is None:
         return jsonify({'error': 'Could not read environments data from Drive'}), 500
     if isinstance(result, str):
@@ -1738,6 +1745,8 @@ def api_environments_account_update(account_name):
     es_activities = data.get('es_activities', [])
     if not isinstance(es_activities, list):
         return jsonify({'error': 'Invalid payload — es_activities must be an array'}), 400
+    shared_accounts = (gdrive_briefs.read_shared_account_config(google_token) or {}).get('accounts', [])
+    alt_name = gdrive_briefs.alt_account_name(account_name, shared_accounts)
     result = gdrive_briefs.write_account_environments(
         account_name,
         {
@@ -1745,6 +1754,7 @@ def api_environments_account_update(account_name):
             'meetings': meetings, 'es_activities': es_activities,
         },
         google_token,
+        alt_name,
     )
     if result is not True:
         status = 404 if 'create the account folder' in result else 500

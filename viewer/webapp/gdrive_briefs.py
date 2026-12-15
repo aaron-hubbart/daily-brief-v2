@@ -651,6 +651,7 @@ def validate_shared_accounts(accounts) -> Tuple[Optional[List[Dict]], Optional[s
             return None, f'{name}: supporting_slack_channel_ids must be an array'
         cleaned.append({
             'account_name': name,
+            'common_name': str(entry.get('common_name', '') or '').strip(),
             'slack_channel_name': str(entry.get('slack_channel_name', '') or '').strip(),
             'slack_channel_id': str(entry.get('slack_channel_id', '') or '').strip(),
             'supporting_slack_channel_ids': [str(s).strip() for s in supporting if str(s).strip()],
@@ -664,14 +665,48 @@ def validate_shared_accounts(accounts) -> Tuple[Optional[List[Dict]], Optional[s
 
 def index_shared_accounts_by_name(shared_accounts: Optional[List[Dict]]) -> Dict[str, Dict]:
     """Normalized-name -> shared account record, for joining a personal
-    portfolio selection against the shared directory's master data."""
+    portfolio selection against the shared directory's master data.
+    Indexed under both account_name (the official/SFDC name) and
+    common_name (e.g. a shorter name used for the Asana Environments
+    portfolio and Drive folder, see alt_account_name) when both are
+    present, so a lookup by either resolves to the same record."""
     index: Dict[str, Dict] = {}
     for acct in shared_accounts or []:
         name = acct.get('account_name') or acct.get('name')
         if not name:
             continue
         index.setdefault(_normalize_account_name(name), acct)
+        common = acct.get('common_name')
+        if common:
+            index.setdefault(_normalize_account_name(common), acct)
     return index
+
+
+def alt_account_name(account_name: str, shared_accounts: Optional[List[Dict]]) -> Optional[str]:
+    """If the shared account directory has a record for this name (matched
+    by normalized account_name or common_name), return that record's
+    *other* name field as an alias candidate for Drive folder/file
+    resolution -- e.g. an account's shorter common_name "Bank of America"
+    when account_name is given as the official SFDC "Bank of America,
+    N.A.", or vice versa. This is what lets _find_account_folder and
+    _find_account_file bridge a folder/file saved under one of these
+    names while the caller (e.g. the Environments tab, which only knows
+    the Asana Environments portfolio's project name) has the other.
+    Returns None if no shared record matches, or its two name fields are
+    the same/blank -- i.e. there's no alias to offer."""
+    key = _normalize_account_name(account_name)
+    for acct in shared_accounts or []:
+        acct_name = str(acct.get('account_name') or '').strip()
+        common_name = str(acct.get('common_name') or '').strip()
+        if _normalize_account_name(acct_name) == key:
+            alt = common_name
+        elif common_name and _normalize_account_name(common_name) == key:
+            alt = acct_name
+        else:
+            continue
+        if alt and _normalize_account_name(alt) != key:
+            return alt
+    return None
 
 
 def build_my_portfolio_view(personal_config: Optional[Dict], shared_config: Optional[Dict]) -> List[Dict]:
@@ -1146,42 +1181,12 @@ def _bigram_similarity(a: str, b: str) -> float:
 _ACCOUNT_FOLDER_FUZZY_THRESHOLD = 0.72
 
 
-def _find_account_folder(drive, account_name: str) -> Optional[Tuple[str, str]]:
-    """Resolve an account name to its (folder_id, exact_drive_name) under
-    Consulting/Customers/<Letter>/<Account Name>. Matching is done in
-    Python (not baked into the Drive query string) so names with quotes
-    or other special characters can't break the query. Four tiers, each
-    tried only if the previous one found nothing: exact, case-insensitive,
-    a punctuation/legal-suffix-normalized match, then a bigram-similarity
-    fuzzy match (same technique and threshold as environments.html's
-    isMyCustomer) -- the first three only fire when they resolve to
-    exactly one candidate, and the fuzzy tier only fires when its best
-    match clears the threshold and strictly beats the runner-up, so this
-    never guesses between two similarly-named accounts. Returns None if
-    the letter folder doesn't exist or no candidate matches on any tier —
-    this Shared Drive is human-curated, so a missing account folder is a
-    lookup failure, not something this app creates on your behalf."""
-    now = time.monotonic()
-    cache_key = account_name.strip().lower()
-    with _cache_lock:
-        cached = _account_folder_cache.get(cache_key)
-        if cached and cached[1] > now:
-            return cached[0]
-
-    letter = _letter_bucket(account_name)
-    if not letter:
-        return None
-    letter_folder_id = _find_folder_in_shared_drive(drive, CONSULTING_CUSTOMERS_FOLDER_ID, letter)
-    if not letter_folder_id:
-        return None
-
-    name = account_name.strip()
-    query = (
-        f"parents='{letter_folder_id}' and mimeType='application/vnd.google-apps.folder' "
-        f"and trashed=false"
-    )
-    candidates = _list_all_files_in_shared_drive(drive, query)
-
+def _match_name_in_candidates(name: str, candidates: List[Dict]) -> Optional[Dict]:
+    """The four-tier exact/case-insensitive/normalized/fuzzy name match
+    described on _find_account_folder, factored out so it can be tried
+    once per name when a shared-accounts.json alias (see alt_account_name)
+    is available in addition to the name the caller asked for."""
+    name = name.strip()
     match = next((f for f in candidates if f['name'].strip() == name), None)
     if not match:
         lowered = name.lower()
@@ -1200,17 +1205,146 @@ def _find_account_folder(drive, account_name: str) -> Optional[Tuple[str, str]]:
         runner_up_score = scored[1][1] if len(scored) > 1 else 0.0
         if best_score >= _ACCOUNT_FOLDER_FUZZY_THRESHOLD and best_score > runner_up_score:
             match = best_f
-    if not match:
-        logger.info(
-            'account folder lookup: no match for %r among %r in letter folder %r',
-            account_name, [f['name'] for f in candidates], letter,
+    return match
+
+
+def _find_account_folder(
+    drive, account_name: str, alt_name: Optional[str] = None,
+) -> Optional[Tuple[str, str]]:
+    """Resolve an account name to its (folder_id, exact_drive_name) under
+    Consulting/Customers/<Letter>/<Account Name>. Matching is done in
+    Python (not baked into the Drive query string) so names with quotes
+    or other special characters can't break the query. Four tiers, each
+    tried only if the previous one found nothing: exact, case-insensitive,
+    a punctuation/legal-suffix-normalized match, then a bigram-similarity
+    fuzzy match (same technique and threshold as environments.html's
+    isMyCustomer) -- the first three only fire when they resolve to
+    exactly one candidate, and the fuzzy tier only fires when its best
+    match clears the threshold and strictly beats the runner-up, so this
+    never guesses between two similarly-named accounts.
+
+    alt_name is an optional alias from the shared account directory (see
+    alt_account_name) -- e.g. an account's official SFDC name when
+    account_name is its shorter common name, or vice versa. It's tried,
+    with the same four tiers, in the same letter-bucket folder as
+    account_name first; if that bucket yields nothing and alt_name starts
+    with a different letter, that letter's folder is tried too. This is
+    for accounts whose Drive folder was named after one of these two
+    names while a file inside it was named after the other.
+
+    Returns None if no letter folder considered exists or no candidate
+    matches on any tier — this Shared Drive is human-curated, so a
+    missing account folder is a lookup failure, not something this app
+    creates on your behalf."""
+    now = time.monotonic()
+    cache_key = (account_name.strip().lower(), (alt_name or '').strip().lower())
+    with _cache_lock:
+        cached = _account_folder_cache.get(cache_key)
+        if cached and cached[1] > now:
+            return cached[0]
+
+    names_to_try = [account_name]
+    if alt_name and alt_name.strip().lower() != account_name.strip().lower():
+        names_to_try.append(alt_name)
+
+    tried_letters = set()
+    resolved = None
+    for letter_source in names_to_try:
+        letter = _letter_bucket(letter_source)
+        if not letter or letter in tried_letters:
+            continue
+        tried_letters.add(letter)
+        letter_folder_id = _find_folder_in_shared_drive(drive, CONSULTING_CUSTOMERS_FOLDER_ID, letter)
+        if not letter_folder_id:
+            continue
+        query = (
+            f"parents='{letter_folder_id}' and mimeType='application/vnd.google-apps.folder' "
+            f"and trashed=false"
         )
+        candidates = _list_all_files_in_shared_drive(drive, query)
+        for name in names_to_try:
+            match = _match_name_in_candidates(name, candidates)
+            if match:
+                resolved = (match['id'], match['name'].strip())
+                break
+        if resolved:
+            break
+        logger.info(
+            'account folder lookup: no match for %r in letter folder %r (tried %r)',
+            names_to_try, letter, [f['name'] for f in candidates],
+        )
+
+    if not resolved:
         return None
 
-    resolved = (match['id'], match['name'].strip())
     with _cache_lock:
         _account_folder_cache[cache_key] = (resolved, now + _FOLDER_TTL)
     return resolved
+
+
+def _find_account_file(candidates: List[Dict], account_names: List[str], suffix: str) -> Optional[Dict]:
+    """Resolve the one file in an account folder matching '<name><suffix>'
+    (e.g. '-environments.json') -- tolerating the same kind of name drift
+    _find_account_folder already tolerates for the *folder* itself, but
+    here between the account name(s) on offer and a file *inside* that
+    folder (the reported bug: an environments.json saved under an
+    account's full official/SFDC name, in a folder that carries its
+    shorter common name instead).
+
+    Tries each of account_names (typically [the Drive folder's own
+    resolved name, any shared-accounts.json alias from alt_account_name])
+    through exact, then case-insensitive tiers. If neither matches but
+    exactly one file in the folder carries this suffix at all, that file
+    is used regardless of how its name compares -- the suffix is
+    distinctive enough within one account folder that this is safe, and
+    is what actually fixes the reported case. Only if more than one file
+    shares the suffix do the normalized and bigram-fuzzy tiers run, to
+    disambiguate between them using whichever of account_names scores
+    best."""
+    matching = [f for f in candidates if f['name'].strip().lower().endswith(suffix.lower())]
+    if not matching:
+        return None
+
+    names = [n.strip() for n in account_names if n and n.strip()]
+
+    for name in names:
+        expected = f'{name}{suffix}'
+        match = next((f for f in matching if f['name'].strip() == expected), None)
+        if match:
+            return match
+    for name in names:
+        lowered = f'{name}{suffix}'.lower()
+        match = next((f for f in matching if f['name'].strip().lower() == lowered), None)
+        if match:
+            return match
+
+    if len(matching) == 1:
+        return matching[0]
+
+    for name in names:
+        normalized = _normalize_account_name(name)
+        norm_matches = [
+            f for f in matching
+            if _normalize_account_name(f['name'].strip()[:-len(suffix)]) == normalized
+        ]
+        if len(norm_matches) == 1:
+            return norm_matches[0]
+
+    best_overall, best_score = None, 0.0
+    for name in names:
+        normalized = _normalize_account_name(name)
+        scored = sorted(
+            (
+                (f, _bigram_similarity(normalized, _normalize_account_name(f['name'].strip()[:-len(suffix)])))
+                for f in matching
+            ),
+            key=lambda pair: pair[1], reverse=True,
+        )
+        f_best, score = scored[0]
+        runner_up = scored[1][1] if len(scored) > 1 else 0.0
+        if score >= _ACCOUNT_FOLDER_FUZZY_THRESHOLD and score > runner_up and score > best_score:
+            best_overall, best_score = f_best, score
+    return best_overall
 
 
 def find_account_context_doc(drive, account_name: str) -> Optional[Dict]:
@@ -1355,12 +1489,17 @@ def _account_not_found_error(account_name: str) -> str:
             f"already exists under a slightly different name.")
 
 
-def read_account_environments(refresh_token: str, account_name: str) -> Optional[Dict]:
+def read_account_environments(
+    refresh_token: str, account_name: str, alt_name: Optional[str] = None,
+) -> Optional[Dict]:
     """Read <Account Name>-environments.json from that account's folder
     under the Consulting > Customers Shared Drive (see
     docs/superpowers/specs/2026-09-23-environments-tab-design.md for the
-    folder layout and JSON shape). Two distinct "nothing here" cases, kept
-    separate rather than collapsed into one error:
+    folder layout and JSON shape). alt_name is an optional alias from the
+    shared account directory (see alt_account_name) tried alongside
+    account_name for both the folder and the file inside it -- see
+    _find_account_folder/_find_account_file. Two distinct "nothing here"
+    cases, kept separate rather than collapsed into one error:
       - Account folder exists but no one has saved a file yet: not an
         error — returns {"teams": [...], "environments": [...],
         "use_cases": [...]} with each list empty, so the UI just shows a
@@ -1378,17 +1517,20 @@ def read_account_environments(refresh_token: str, account_name: str) -> Optional
         if not drive:
             return None
 
-        match = _find_account_folder(drive, account_name)
+        match = _find_account_folder(drive, account_name, alt_name)
         if not match:
             return _account_not_found_error(account_name)
         account_folder_id, matched_name = match
 
-        file_name = f'{matched_name}-environments.json'
         query = f"parents='{account_folder_id}' and trashed=false"
         existing_files = _list_all_files_in_shared_drive(drive, query)
-        file_match = next((f for f in existing_files if f['name'] == file_name), None)
+        name_candidates = [matched_name, account_name] + ([alt_name] if alt_name else [])
+        file_match = _find_account_file(existing_files, name_candidates, '-environments.json')
         if not file_match:
-            logger.info('read_account_environments: %s not found — returning empty defaults', file_name)
+            logger.info(
+                'read_account_environments: no -environments.json for %r (tried %r) — returning empty defaults',
+                account_name, name_candidates,
+            )
             return dict(_EMPTY_ACCOUNT_ENVIRONMENTS)
 
         content = drive.files().get_media(fileId=file_match['id'], supportsAllDrives=True).execute(num_retries=3)
@@ -1399,12 +1541,18 @@ def read_account_environments(refresh_token: str, account_name: str) -> Optional
         return None
 
 
-def write_account_environments(account_name: str, data: Dict, refresh_token: str) -> Union[bool, str]:
+def write_account_environments(
+    account_name: str, data: Dict, refresh_token: str, alt_name: Optional[str] = None,
+) -> Union[bool, str]:
     """Write <Account Name>-environments.json into that account's folder
     under Consulting > Customers. Creates the file on first write, but
     (like read_account_environments) requires the account folder to
-    already exist. Returns True on success, or an error string
-    otherwise."""
+    already exist. alt_name is an optional alias from the shared account
+    directory (see alt_account_name), tried alongside account_name — if
+    an existing file is found under either name, it's updated in place
+    (keeping its existing name) rather than creating a second,
+    canonically-named file alongside it. Returns True on success, or an
+    error string otherwise."""
     if not refresh_token:
         return 'No Google refresh token — re-link Google Drive'
 
@@ -1416,15 +1564,16 @@ def write_account_environments(account_name: str, data: Dict, refresh_token: str
         if not drive:
             return 'Could not authenticate with Google Drive — re-link Google Drive'
 
-        match = _find_account_folder(drive, account_name)
+        match = _find_account_folder(drive, account_name, alt_name)
         if not match:
             return _account_not_found_error(account_name)
         account_folder_id, matched_name = match
 
-        file_name = f'{matched_name}-environments.json'
         query = f"parents='{account_folder_id}' and trashed=false"
         existing_files = _list_all_files_in_shared_drive(drive, query)
-        existing = next((f for f in existing_files if f['name'] == file_name), None)
+        name_candidates = [matched_name, account_name] + ([alt_name] if alt_name else [])
+        existing = _find_account_file(existing_files, name_candidates, '-environments.json')
+        file_name = existing['name'] if existing else f'{matched_name}-environments.json'
 
         payload = json.dumps(data, indent=2).encode('utf-8')
         media = MediaIoBaseUpload(BytesIO(payload), mimetype='application/json', resumable=False)
