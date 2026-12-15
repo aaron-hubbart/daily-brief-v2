@@ -938,6 +938,7 @@ def read_shared_account_config(refresh_token: str) -> Optional[Dict]:
         results = drive.files().list(
             q=query, spaces='drive', pageSize=1, fields='files(id)',
             supportsAllDrives=True, includeItemsFromAllDrives=True,
+            corpora='allDrives',
         ).execute(num_retries=3)
         files = results.get('files', [])
         if not files:
@@ -986,6 +987,7 @@ def write_shared_account_config(config_data: Dict, refresh_token: str) -> Union[
         results = drive.files().list(
             q=query, spaces='drive', pageSize=1, fields='files(id)',
             supportsAllDrives=True, includeItemsFromAllDrives=True,
+            corpora='allDrives',
         ).execute(num_retries=3)
         files = results.get('files', [])
 
@@ -1062,6 +1064,7 @@ def _find_folder_in_shared_drive(drive, parent_id: str, name: str) -> Optional[s
     results = drive.files().list(
         q=query, spaces='drive', pageSize=1, fields='files(id)',
         supportsAllDrives=True, includeItemsFromAllDrives=True,
+        corpora='allDrives',
     ).execute(num_retries=3)
     files = results.get('files', [])
     if not files:
@@ -1086,6 +1089,7 @@ def _list_all_files_in_shared_drive(drive, query: str, fields: str = 'files(id,n
             q=query, spaces='drive', pageSize=1000,
             fields=f'nextPageToken,{fields}',
             supportsAllDrives=True, includeItemsFromAllDrives=True,
+            corpora='allDrives',
             pageToken=page_token,
         ).execute(num_retries=3)
         files.extend(results.get('files', []))
