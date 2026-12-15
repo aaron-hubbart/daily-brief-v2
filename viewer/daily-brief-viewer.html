@@ -454,9 +454,6 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
 #area-content .meeting-row input[type="date"]{width:auto;}
 #area-content .meeting-row input[type="text"]{width:auto;min-width:150px;}
 #area-content .env-badge{display:inline-block;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--t3);background:var(--surface2);border:1px solid var(--border-strong);border-radius:99px;padding:1px 7px;margin-left:8px;}
-#area-content .env-group{border:1px solid var(--border);border-radius:var(--r);margin-bottom:12px;overflow:hidden;}
-#area-content .group-head{padding:8px 12px;background:var(--surface2);display:flex;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--t3);cursor:pointer;}
-#area-content .env-group-body{padding:10px 12px;}
 #area-content .field-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;}
 #area-content .field-grid-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px;}
 #area-content .field-grid label,#area-content .field label,#area-content .field-grid-3 label{display:block;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--t3);margin-bottom:3px;}
@@ -483,6 +480,31 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
 #area-content .pending-env-chip{display:inline-flex;align-items:center;gap:6px;font-size:11px;background:var(--accent-bg);color:var(--accent-t);border:1px solid var(--accent);border-radius:99px;padding:2px 8px 2px 10px;}
 #area-content .pending-env-chip button{border:none;background:none;color:inherit;cursor:pointer;font-size:13px;line-height:1;padding:0;}
 #area-content .save-status{font-size:11.5px;color:var(--t3);}
+#area-content .env-master-detail{display:flex;border:1px solid var(--border);border-radius:var(--r);overflow:hidden;}
+#area-content .env-list{width:220px;flex:0 0 220px;border-right:1px solid var(--border);padding:6px 0;max-height:70vh;overflow-y:auto;}
+#area-content .env-list-group-head{padding:10px 12px 4px;font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--t3);}
+#area-content .env-list-row{display:flex;align-items:center;gap:8px;padding:7px 12px;cursor:pointer;font-size:12.5px;}
+#area-content .env-list-row:hover{background:var(--surface2);}
+#area-content .env-list-row.selected{background:var(--accent-bg);color:var(--accent-t);font-weight:600;}
+#area-content .env-list-dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto;}
+#area-content .env-list-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+#area-content .env-list-badge{font-size:10px;color:var(--t3);background:var(--surface2);padding:1px 6px;border-radius:99px;white-space:nowrap;}
+#area-content .env-detail{flex:1;min-width:0;padding:12px 16px;}
+#area-content .env-detail-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
+#area-content .env-detail-head input{flex:1;font-weight:600;font-size:13.5px;}
+#area-content .env-detail-tabs{display:flex;gap:14px;border-bottom:1px solid var(--border);margin-bottom:14px;}
+#area-content .env-detail-tab{border:none;background:none;padding:7px 2px;font-size:12px;color:var(--t3);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;}
+#area-content .env-detail-tab:hover{color:var(--t1);}
+#area-content .env-detail-tab.active{color:var(--accent-t);border-bottom-color:var(--accent);font-weight:600;}
+#area-content .env-glance{display:flex;flex-direction:column;gap:18px;}
+#area-content .env-glance-group-head{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--t3);margin-bottom:8px;}
+#area-content .env-glance-nodes{display:flex;flex-wrap:wrap;gap:10px;}
+#area-content .env-glance-node{border:1.5px solid var(--border-strong);border-radius:var(--r);padding:10px 14px;min-width:160px;cursor:pointer;background:var(--surface);}
+#area-content .env-glance-node:hover{filter:brightness(.96);}
+#area-content .env-glance-node-top{font-weight:600;font-size:13px;}
+#area-content .env-glance-node-sub{font-size:11px;color:var(--t3);margin-top:2px;}
+#area-content .env-glance-legend{display:flex;gap:16px;font-size:11px;color:var(--t3);}
+#area-content .env-glance-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:middle;}
 
 /* ── Account Health area (migrated from templates/account_health.html) ──
    .head/.empty are identical to the rules Tasks already added above and are
@@ -3661,6 +3683,14 @@ let CURRENT = null;
 let envDirty = false;
 let VIEW = 'customer';
 let CURRENT_TEAM_ID = null;
+// Environments-panel view state: 'detail' (master-detail list + tabbed
+// editor, the default) or 'glance' (teams-and-health topology diagram).
+// Persisted across customers since it's a UI preference, not per-account
+// data. selectedEnvIdx/envDetailTab are NOT persisted -- they reset per
+// customer switch in selectCustomer() below.
+let envViewMode = localStorage.getItem('env-tab:view-mode') || 'detail';
+let selectedEnvIdx = null;
+let envDetailTab = 'overview';
 // Set from the mount AbortController signal (AREAS.environments.mount,
 // same pattern mountDayPlan's dpMountSignal already used) -- threaded into
 // renderPortfolio/selectCustomer/saveAll's fetches below so navigating away
@@ -4022,6 +4052,8 @@ async function onCustomerChange() {
 
 async function selectCustomer(name) {
   CURRENT = name;
+  selectedEnvIdx = null;
+  envDetailTab = 'overview';
   document.getElementById('customer-select').value = name;
   document.getElementById('env-save-btn').disabled = true;
   document.getElementById('save-status').textContent = '';
@@ -4096,9 +4128,13 @@ function renderCustomer() {
     <div class="panel">
       <div class="panel-head">
         <span>Environments</span>
-        <button class="btn primary" onclick="addEnvironment()">Add environment</button>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button type="button" class="env-toggle-btn ${envViewMode === 'detail' ? 'active' : ''}" onclick="setEnvViewMode('detail')">List</button>
+          <button type="button" class="env-toggle-btn ${envViewMode === 'glance' ? 'active' : ''}" onclick="setEnvViewMode('glance')">At a glance</button>
+          <button class="btn primary" onclick="addEnvironment()">Add environment</button>
+        </div>
       </div>
-      <div class="panel-body" id="envs-body">${environmentsHtml(c)}</div>
+      <div class="panel-body" id="envs-body">${environmentsPanelBodyHtml(c)}</div>
     </div>
     <div class="panel">
       <div class="panel-head">
@@ -4300,7 +4336,6 @@ function addTeam() {
   const c = STATE.customers[CURRENT];
   c.teams.push(team);
   expandedIds.add(id);
-  expandedIds.add('group-' + id);
 
   c.environments.forEach(env => {
     if (addTeamDraft.existingEnvIds.has(env.id)) {
@@ -4488,43 +4523,113 @@ function renderTeamDetail(teamId) {
   `;
 }
 
-function environmentsHtml(c) {
-  if (!c.environments.length) return '<div class="empty">No environments yet</div>';
-
+// Groups c.environments by the team(s) they're linked to (an env with no
+// matching team lands in a synthetic "Unassigned" group), carrying each
+// team's computed health along so the list/glance views can color-code by
+// it without re-deriving anything.
+function groupEnvironmentsByTeam(c) {
   const indexed = c.environments.map((env, idx) => ({env, idx}));
   const groups = c.teams.map(team => ({
-    id: 'group-' + team.id,
     label: team.name,
+    health: team.health,
     entries: indexed.filter(({env}) => (env.team_ids || []).includes(team.id)),
   }));
-
   const validTeamIds = new Set(c.teams.map(t => t.id));
   const unassigned = indexed.filter(
     ({env}) => !(env.team_ids || []).some(id => validTeamIds.has(id))
   );
-  groups.push({id: 'group-unassigned', label: 'Unassigned', entries: unassigned});
-
-  return groups
-    .filter(g => g.entries.length)
-    .map(g => environmentGroupHtml(g, c.teams))
-    .join('');
+  groups.push({label: 'Unassigned', health: null, entries: unassigned});
+  return groups.filter(g => g.entries.length);
 }
 
-function environmentGroupHtml(group, teams) {
-  const collapsed = isExpanded(group.id) ? '' : 'collapsed';
-  const cards = group.entries.map(({env, idx}) => environmentCardHtml(env, idx, teams)).join('');
+function setEnvViewMode(mode) {
+  envViewMode = mode;
+  localStorage.setItem('env-tab:view-mode', mode);
+  renderCustomer();
+}
+
+function environmentsPanelBodyHtml(c) {
+  if (!c.environments.length) return '<div class="empty">No environments yet</div>';
+  return envViewMode === 'glance' ? environmentsGlanceHtml(c) : environmentsMasterDetailHtml(c);
+}
+
+// Primary view: a compact environment list grouped by team on the left,
+// and the selected environment's full editable detail (tabbed, to avoid
+// the old wall of always-expanded subsections) on the right.
+function environmentsMasterDetailHtml(c) {
+  const groups = groupEnvironmentsByTeam(c);
+  const allEntries = groups.flatMap(g => g.entries);
+  if (selectedEnvIdx === null || !allEntries.some(e => e.idx === selectedEnvIdx)) {
+    selectedEnvIdx = allEntries.length ? allEntries[0].idx : null;
+  }
+  const listHtml = groups.map(g => `
+    <div class="env-list-group">
+      <div class="env-list-group-head">${escEnv(g.label)}</div>
+      ${g.entries.map(({env, idx}) => envListRowHtml(env, idx, g.health)).join('')}
+    </div>
+  `).join('');
+  const detailHtml = selectedEnvIdx === null
+    ? '<div class="empty">Select an environment</div>'
+    : environmentDetailHtml(c.environments[selectedEnvIdx], selectedEnvIdx, c.teams);
   return `
-    <div class="env-group">
-      <div class="group-head" data-toggle-id="${escAttrEnv(group.id)}">
-        ${caretHtml(group.id)}
-        <span>${escEnv(group.label)} (${group.entries.length})</span>
-      </div>
-      <div class="env-group-body collapsible-body ${collapsed}">${cards}</div>
+    <div class="env-master-detail">
+      <div class="env-list">${listHtml}</div>
+      <div class="env-detail">${detailHtml}</div>
     </div>
   `;
 }
 
-function environmentCardHtml(env, idx, teams) {
+function envListRowHtml(env, idx, teamHealth) {
+  const color = teamHealth ? (HEALTH_COLORS[teamHealth.level] || '#888') : '#ccc';
+  return `
+    <div class="env-list-row ${idx === selectedEnvIdx ? 'selected' : ''}" onclick="selectEnvironment(${idx})">
+      <span class="env-list-dot" style="background:${color}"></span>
+      <span class="env-list-name">${escEnv(env.label)}</span>
+      <span class="env-list-badge">${escEnv(env.deployment.model)}</span>
+    </div>
+  `;
+}
+
+function selectEnvironment(idx) {
+  selectedEnvIdx = idx;
+  envDetailTab = 'overview';
+  renderCustomer();
+}
+
+const ENV_DETAIL_TABS = [
+  {id: 'overview', label: 'Overview'},
+  {id: 'infra', label: 'Infra & cluster'},
+  {id: 'observability', label: 'Observability'},
+  {id: 'files', label: 'Files'},
+];
+
+function setEnvDetailTab(tab) {
+  envDetailTab = tab;
+  renderCustomer();
+}
+
+function environmentDetailHtml(env, idx, teams) {
+  const tabsHtml = ENV_DETAIL_TABS.map(t => `
+    <button type="button" class="env-detail-tab ${envDetailTab === t.id ? 'active' : ''}" onclick="setEnvDetailTab('${t.id}')">${t.label}</button>
+  `).join('');
+  const bodies = {
+    overview: envDetailOverviewHtml,
+    infra: envDetailInfraHtml,
+    observability: envDetailObservabilityHtml,
+    files: envDetailFilesHtml,
+  };
+  const bodyHtml = (bodies[envDetailTab] || envDetailOverviewHtml)(env, idx, teams);
+  return `
+    <div class="env-detail-head">
+      <input type="text" value="${escAttrEnv(env.label)}" onchange="updateEnvField(${idx}, 'label', this.value)">
+      <button class="btn danger" onclick="removeEnvironment(${idx})">Remove</button>
+    </div>
+    <div class="env-detail-tabs">${tabsHtml}</div>
+    <div class="env-detail-body">${bodyHtml}</div>
+  `;
+}
+
+function envDetailOverviewHtml(env, idx, teams) {
   const teamChecks = teams.map(t => `
     <label><input type="checkbox" class="team-check" data-env-idx="${idx}" data-team-id="${escAttrEnv(t.id)}" ${((env.team_ids||[]).includes(t.id)) ? 'checked' : ''}> ${escEnv(t.name)}</label>
   `).join('') || '<span class="hint" style="padding:0">No teams defined yet</span>';
@@ -4534,114 +4639,156 @@ function environmentCardHtml(env, idx, teams) {
       onchange="toggleEnvComponent(${idx}, '${comp}', this.checked)"> ${comp}</label>
   `).join('');
 
-  const collapsed = isExpanded(env.id) ? '' : 'collapsed';
   return `
-    <div class="env-card">
-      <div class="env-card-head" data-toggle-id="${escAttrEnv(env.id)}">
-        ${caretHtml(env.id)}
-        <input type="text" value="${escAttrEnv(env.label)}" onchange="updateEnvField(${idx}, 'label', this.value)" style="font-weight:600;font-size:12.5px;">
-        <button class="btn danger" onclick="removeEnvironment(${idx})">Remove</button>
+    <div class="field"><label>Teams</label><div class="team-checks">${teamChecks}</div></div>
+    <div class="field-grid">
+      <div><label>Deployment model</label>
+        <select onchange="updateDeploymentModel(${idx}, this.value)">
+          <option value="SaaS" ${env.deployment.model==='SaaS'?'selected':''}>SaaS</option>
+          <option value="Self-Managed" ${env.deployment.model==='Self-Managed'?'selected':''}>Self-Managed</option>
+        </select>
       </div>
-      <div class="env-card-body collapsible-body ${collapsed}">
-        <div class="field"><label>Teams</label><div class="team-checks">${teamChecks}</div></div>
+      <div><label>Install method</label><input type="text" value="${escAttrEnv(env.deployment.install_method)}" ${env.deployment.model==='SaaS'?'disabled':''} onchange="updateEnvNested(${idx}, 'deployment', 'install_method', this.value)"></div>
+      <div><label>Sizing</label><input type="text" value="${escAttrEnv(env.deployment.sizing)}" ${env.deployment.model==='Self-Managed'?'disabled':''} onchange="updateEnvNested(${idx}, 'deployment', 'sizing', this.value)"></div>
+      <div><label>Camunda version</label><input type="text" value="${escAttrEnv(env.versions.camunda_version)}" onchange="updateEnvNested(${idx}, 'versions', 'camunda_version', this.value)"></div>
+    </div>
+    <div class="field"><label>Components</label><div class="team-checks">${componentChecks}</div></div>
+    <div class="field"><label>Support plan</label>${linkFieldHtml(env.links.support_plan, `updateEnvNestedAndRerender(${idx}, 'links', 'support_plan', this.value)`)}</div>
+    <div class="field"><label>Cluster URL</label>${linkFieldHtml(env.links.cluster_url, `updateEnvNestedAndRerender(${idx}, 'links', 'cluster_url', this.value)`)}</div>
+    <div class="field"><label>Runbook links</label>${urlListHtml(idx, 'links', 'runbook_links', env.links.runbook_links)}</div>
+    <div class="field"><label>Notes</label><textarea onchange="updateEnvField(${idx}, 'notes', this.value)">${escEnv(env.notes || '')}</textarea></div>
+  `;
+}
+
+function envDetailInfraHtml(env, idx) {
+  return `
+    <div class="env-subsection">
+      <div class="env-subsection-head">Infrastructure</div>
+      <div class="env-subsection-body">
         <div class="field-grid">
-          <div><label>Deployment model</label>
-            <select onchange="updateDeploymentModel(${idx}, this.value)">
-              <option value="SaaS" ${env.deployment.model==='SaaS'?'selected':''}>SaaS</option>
-              <option value="Self-Managed" ${env.deployment.model==='Self-Managed'?'selected':''}>Self-Managed</option>
+          <div><label>OS</label><input type="text" value="${escAttrEnv(env.infrastructure.os)}" onchange="updateEnvNested(${idx}, 'infrastructure', 'os', this.value)"></div>
+          <div>${hostingPlatformHtml(idx, env)}</div>
+          <div><label>Kubectl access</label>
+            <select onchange="updateEnvNested(${idx}, 'infrastructure', 'kubectl_access', this.value)">
+              <option value=""></option>
+              ${YES_NO_OPTIONS.map(o => `<option value="${escAttrEnv(o)}" ${env.infrastructure.kubectl_access===o?'selected':''}>${escEnv(o)}</option>`).join('')}
             </select>
           </div>
-          <div><label>Install method</label><input type="text" value="${escAttrEnv(env.deployment.install_method)}" ${env.deployment.model==='SaaS'?'disabled':''} onchange="updateEnvNested(${idx}, 'deployment', 'install_method', this.value)"></div>
-          <div><label>Sizing</label><input type="text" value="${escAttrEnv(env.deployment.sizing)}" ${env.deployment.model==='Self-Managed'?'disabled':''} onchange="updateEnvNested(${idx}, 'deployment', 'sizing', this.value)"></div>
-          <div><label>Camunda version</label><input type="text" value="${escAttrEnv(env.versions.camunda_version)}" onchange="updateEnvNested(${idx}, 'versions', 'camunda_version', this.value)"></div>
-        </div>
-        <div class="field"><label>Components</label><div class="team-checks">${componentChecks}</div></div>
-        <div class="field"><label>Support plan</label>${linkFieldHtml(env.links.support_plan, `updateEnvNestedAndRerender(${idx}, 'links', 'support_plan', this.value)`)}</div>
-        <div class="field"><label>Cluster URL</label>${linkFieldHtml(env.links.cluster_url, `updateEnvNestedAndRerender(${idx}, 'links', 'cluster_url', this.value)`)}</div>
-        <div class="field"><label>Runbook links</label>${urlListHtml(idx, 'links', 'runbook_links', env.links.runbook_links)}</div>
-        <div class="field"><label>Notes</label><textarea onchange="updateEnvField(${idx}, 'notes', this.value)">${escEnv(env.notes || '')}</textarea></div>
-
-        <div class="env-subsection">
-          <div class="env-subsection-head">Infrastructure</div>
-          <div class="env-subsection-body">
-            <div class="field-grid">
-              <div><label>OS</label><input type="text" value="${escAttrEnv(env.infrastructure.os)}" onchange="updateEnvNested(${idx}, 'infrastructure', 'os', this.value)"></div>
-              <div>${hostingPlatformHtml(idx, env)}</div>
-              <div><label>Kubectl access</label>
-                <select onchange="updateEnvNested(${idx}, 'infrastructure', 'kubectl_access', this.value)">
-                  <option value=""></option>
-                  ${YES_NO_OPTIONS.map(o => `<option value="${escAttrEnv(o)}" ${env.infrastructure.kubectl_access===o?'selected':''}>${escEnv(o)}</option>`).join('')}
-                </select>
-              </div>
-              <div><label>Secondary storage</label>
-                <select onchange="updateEnvNested(${idx}, 'infrastructure', 'secondary_storage', this.value)">
-                  <option value=""></option>
-                  ${SECONDARY_STORAGE_OPTIONS.map(o => `<option value="${escAttrEnv(o)}" ${env.infrastructure.secondary_storage===o?'selected':''}>${escEnv(o)}</option>`).join('')}
-                </select>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="env-subsection">
-          <div class="env-subsection-head">Cluster</div>
-          <div class="env-subsection-body">
-            <div class="field-grid-3">
-              <div><label>Broker count</label><input type="number" min="0" step="1" value="${escAttrEnv(env.cluster.broker_count)}" onchange="updateEnvNested(${idx}, 'cluster', 'broker_count', this.value)"></div>
-              <div><label>Partitions</label><input type="number" min="0" step="1" value="${escAttrEnv(env.cluster.partitions)}" onchange="updateEnvNested(${idx}, 'cluster', 'partitions', this.value)"></div>
-              <div><label>Replication</label><input type="number" min="0" step="1" value="${escAttrEnv(env.cluster.replication)}" onchange="updateEnvNested(${idx}, 'cluster', 'replication', this.value)"></div>
-            </div>
-            <div class="field"><label>Multi-region</label><input type="text" style="width:100%" value="${escAttrEnv(env.cluster.multi_region)}" onchange="updateEnvNested(${idx}, 'cluster', 'multi_region', this.value)"></div>
-          </div>
-        </div>
-
-        <div class="env-subsection">
-          <div class="env-subsection-head">Observability</div>
-          <div class="env-subsection-body">
-            <div class="field-grid">
-              <div><label>Kibana</label>
-                <select onchange="updateEnvNested(${idx}, 'observability', 'kibana', this.value)">
-                  <option value=""></option>
-                  ${OBSERVABILITY_OPTIONS.map(o => `<option value="${escAttrEnv(o)}" ${env.observability.kibana===o?'selected':''}>${escEnv(o)}</option>`).join('')}
-                </select>
-              </div>
-              <div><label>Prometheus</label>
-                <select onchange="updateEnvNested(${idx}, 'observability', 'prometheus', this.value)">
-                  <option value=""></option>
-                  ${OBSERVABILITY_OPTIONS.map(o => `<option value="${escAttrEnv(o)}" ${env.observability.prometheus===o?'selected':''}>${escEnv(o)}</option>`).join('')}
-                </select>
-              </div>
-            </div>
-            <div class="field"><label>Custom dashboard links</label>${urlListHtml(idx, 'observability', 'dashboard_links', env.observability.dashboard_links)}</div>
-          </div>
-        </div>
-
-        <div class="env-subsection">
-          <div class="env-subsection-head">Multi-tenant</div>
-          <div class="env-subsection-body">
-            <div class="field"><label>Multi-tenancy</label>
-              <select style="width:100%" onchange="updateMultiTenancy(${idx}, this.value)">
-                <option value=""></option>
-                ${YES_NO_OPTIONS.map(o => `<option value="${escAttrEnv(o)}" ${env.multi_tenant.multi_tenancy===o?'selected':''}>${escEnv(o)}</option>`).join('')}
-              </select>
-            </div>
-            ${env.multi_tenant.multi_tenancy === 'Yes' ? `
-            <div class="field"><label>Tenant isolation</label><input type="text" style="width:100%" value="${escAttrEnv(env.multi_tenant.tenant_isolation)}" onchange="updateEnvNested(${idx}, 'multi_tenant', 'tenant_isolation', this.value)"></div>
-            <div class="field"><label>Tenant names (one per line)</label><textarea onchange="updateEnvListField(${idx}, 'multi_tenant', 'tenant_names', this.value)">${escEnv((env.multi_tenant.tenant_names||[]).join('\n'))}</textarea></div>
-            ` : ''}
-          </div>
-        </div>
-
-        <div class="env-subsection">
-          <div class="env-subsection-head">Supporting Files</div>
-          <div class="env-subsection-body">
-            <div class="field"><label>Diagnostic reports</label>${datedListHtml(idx, 'diagnostic_reports', env.diagnostic_reports, true)}</div>
-            <div class="field"><label>Helm values.yaml history</label>${datedListHtml(idx, 'helm_values', env.helm_values, false)}</div>
+          <div><label>Secondary storage</label>
+            <select onchange="updateEnvNested(${idx}, 'infrastructure', 'secondary_storage', this.value)">
+              <option value=""></option>
+              ${SECONDARY_STORAGE_OPTIONS.map(o => `<option value="${escAttrEnv(o)}" ${env.infrastructure.secondary_storage===o?'selected':''}>${escEnv(o)}</option>`).join('')}
+            </select>
           </div>
         </div>
       </div>
     </div>
+    <div class="env-subsection">
+      <div class="env-subsection-head">Cluster</div>
+      <div class="env-subsection-body">
+        <div class="field-grid-3">
+          <div><label>Broker count</label><input type="number" min="0" step="1" value="${escAttrEnv(env.cluster.broker_count)}" onchange="updateEnvNested(${idx}, 'cluster', 'broker_count', this.value)"></div>
+          <div><label>Partitions</label><input type="number" min="0" step="1" value="${escAttrEnv(env.cluster.partitions)}" onchange="updateEnvNested(${idx}, 'cluster', 'partitions', this.value)"></div>
+          <div><label>Replication</label><input type="number" min="0" step="1" value="${escAttrEnv(env.cluster.replication)}" onchange="updateEnvNested(${idx}, 'cluster', 'replication', this.value)"></div>
+        </div>
+        <div class="field"><label>Multi-region</label><input type="text" style="width:100%" value="${escAttrEnv(env.cluster.multi_region)}" onchange="updateEnvNested(${idx}, 'cluster', 'multi_region', this.value)"></div>
+      </div>
+    </div>
   `;
+}
+
+function envDetailObservabilityHtml(env, idx) {
+  return `
+    <div class="env-subsection">
+      <div class="env-subsection-head">Observability</div>
+      <div class="env-subsection-body">
+        <div class="field-grid">
+          <div><label>Kibana</label>
+            <select onchange="updateEnvNested(${idx}, 'observability', 'kibana', this.value)">
+              <option value=""></option>
+              ${OBSERVABILITY_OPTIONS.map(o => `<option value="${escAttrEnv(o)}" ${env.observability.kibana===o?'selected':''}>${escEnv(o)}</option>`).join('')}
+            </select>
+          </div>
+          <div><label>Prometheus</label>
+            <select onchange="updateEnvNested(${idx}, 'observability', 'prometheus', this.value)">
+              <option value=""></option>
+              ${OBSERVABILITY_OPTIONS.map(o => `<option value="${escAttrEnv(o)}" ${env.observability.prometheus===o?'selected':''}>${escEnv(o)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="field"><label>Custom dashboard links</label>${urlListHtml(idx, 'observability', 'dashboard_links', env.observability.dashboard_links)}</div>
+      </div>
+    </div>
+    <div class="env-subsection">
+      <div class="env-subsection-head">Multi-tenant</div>
+      <div class="env-subsection-body">
+        <div class="field"><label>Multi-tenancy</label>
+          <select style="width:100%" onchange="updateMultiTenancy(${idx}, this.value)">
+            <option value=""></option>
+            ${YES_NO_OPTIONS.map(o => `<option value="${escAttrEnv(o)}" ${env.multi_tenant.multi_tenancy===o?'selected':''}>${escEnv(o)}</option>`).join('')}
+          </select>
+        </div>
+        ${env.multi_tenant.multi_tenancy === 'Yes' ? `
+        <div class="field"><label>Tenant isolation</label><input type="text" style="width:100%" value="${escAttrEnv(env.multi_tenant.tenant_isolation)}" onchange="updateEnvNested(${idx}, 'multi_tenant', 'tenant_isolation', this.value)"></div>
+        <div class="field"><label>Tenant names (one per line)</label><textarea onchange="updateEnvListField(${idx}, 'multi_tenant', 'tenant_names', this.value)">${escEnv((env.multi_tenant.tenant_names||[]).join('\n'))}</textarea></div>
+        ` : ''}
+      </div>
+    </div>
+  `;
+}
+
+function envDetailFilesHtml(env, idx) {
+  return `
+    <div class="env-subsection">
+      <div class="env-subsection-head">Supporting Files</div>
+      <div class="env-subsection-body">
+        <div class="field"><label>Diagnostic reports</label>${datedListHtml(idx, 'diagnostic_reports', env.diagnostic_reports, true)}</div>
+        <div class="field"><label>Helm values.yaml history</label>${datedListHtml(idx, 'helm_values', env.helm_values, false)}</div>
+      </div>
+    </div>
+  `;
+}
+
+// "At a glance" view: a topology of teams each holding their environments,
+// color-coded by the team's computed health -- for seeing an account's
+// whole environment landscape at once instead of working through a list.
+// Clicking a node jumps into the master-detail view on that environment.
+function environmentsGlanceHtml(c) {
+  const groups = groupEnvironmentsByTeam(c);
+  const groupsHtml = groups.map(g => `
+    <div class="env-glance-group">
+      <div class="env-glance-group-head">${escEnv(g.label)}</div>
+      <div class="env-glance-nodes">
+        ${g.entries.map(({env, idx}) => envGlanceNodeHtml(env, idx, g.health)).join('')}
+      </div>
+    </div>
+  `).join('');
+  return `
+    <div class="env-glance">
+      ${groupsHtml}
+      <div class="env-glance-legend">
+        <span><span class="env-glance-dot" style="background:${HEALTH_COLORS.Green}"></span>Healthy</span>
+        <span><span class="env-glance-dot" style="background:${HEALTH_COLORS.Yellow}"></span>Needs attention</span>
+        <span><span class="env-glance-dot" style="background:${HEALTH_COLORS.Red}"></span>Critical</span>
+      </div>
+    </div>
+  `;
+}
+
+function envGlanceNodeHtml(env, idx, teamHealth) {
+  const color = teamHealth ? (HEALTH_COLORS[teamHealth.level] || '#888') : '#ccc';
+  return `
+    <div class="env-glance-node" style="border-color:${color}" onclick="jumpToEnvironmentDetail(${idx})">
+      <div class="env-glance-node-top" style="color:${color}">${escEnv(env.label)}</div>
+      <div class="env-glance-node-sub">${escEnv(env.deployment.model)} &middot; ${escEnv(env.versions.camunda_version || '—')}</div>
+    </div>
+  `;
+}
+
+function jumpToEnvironmentDetail(idx) {
+  selectedEnvIdx = idx;
+  envDetailTab = 'overview';
+  setEnvViewMode('detail');
 }
 
 function useCasesHtml(c) {
@@ -4735,11 +4882,10 @@ function addEnvironment() {
     diagnostic_reports: [],
     helm_values: [],
   });
-  expandedIds.add(id);
-  expandedIds.add('group-unassigned');
-  saveExpandedIds();
+  selectedEnvIdx = STATE.customers[CURRENT].environments.length - 1;
+  envDetailTab = 'overview';
   markEnvironmentsDirty();
-  renderCustomer();
+  setEnvViewMode('detail');
 }
 
 function removeEnvironment(idx) {
