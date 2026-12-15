@@ -94,6 +94,7 @@ def test_shared_accounts_cleans_and_fills_defaults():
     assert error is None
     assert cleaned == [{
         'account_name': 'Acme Corp',
+        'common_name': '',
         'slack_channel_name': '',
         'slack_channel_id': '',
         'supporting_slack_channel_ids': [],

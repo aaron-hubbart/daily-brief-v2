@@ -1061,12 +1061,13 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
       </div>
     </div>
     <div class="cust-panel-body">
-      <div class="cust-msg" style="margin-bottom:10px">Master Slack/Asana/Drive details for every known account — shared with everyone who uses this app, not just your own portfolio. Click + to add an account to My Portfolio Selection above.</div>
+      <div class="cust-msg" style="margin-bottom:10px">Master Slack/Asana/Drive details for every known account — shared with everyone who uses this app, not just your own portfolio. Click + to add an account to My Portfolio Selection above. Set Common Name only when the account's official/SFDC name (Account Name) differs from the shorter name used for its Asana Environments portfolio project and Drive folder (e.g. "Bank of America, N.A." vs. "Bank of America") — the Environments tab tries both names when looking up that account's folder and files.</div>
       <table>
         <thead>
           <tr>
             <th></th>
             <th>Account Name</th>
+            <th>Common Name</th>
             <th>Slack Channel</th>
             <th>Asana Project</th>
             <th>Default Section</th>
@@ -1074,11 +1075,12 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
           </tr>
         </thead>
         <tbody id="acct-body">
-          <tr><td colspan="6" class="cust-empty">Loading…</td></tr>
+          <tr><td colspan="7" class="cust-empty">Loading…</td></tr>
         </tbody>
       </table>
       <div class="cust-add-row">
-        <input type="text" id="new-name" placeholder="Account name">
+        <input type="text" id="new-name" placeholder="Account name (official/SFDC)">
+        <input type="text" id="new-common-name" placeholder="Common name (if different, e.g. Drive/Environments)">
         <input type="text" id="new-slack-name" placeholder="Slack channel name"><input type="text" id="new-slack" placeholder="Slack Channel ID" class="cust-mono">
         <input type="text" id="new-asana-name" placeholder="Asana project name"><input type="text" id="new-gid" placeholder="Asana Project GID" class="cust-mono">
         <input type="text" id="new-section" placeholder="Default section name">
@@ -2522,20 +2524,21 @@ async function loadSharedAccounts(signal) {
     if (signal && signal.aborted) return; // navigated away mid-fetch — bail out silently
     const body = document.getElementById('acct-body');
     if (body) body.innerHTML =
-      `<tr><td colspan="6" class="cust-empty" style="color:var(--bad-t)">Failed to load: ${e.message}</td></tr>`;
+      `<tr><td colspan="7" class="cust-empty" style="color:var(--bad-t)">Failed to load: ${e.message}</td></tr>`;
   }
 }
 
 function renderShared() {
   const tbody = document.getElementById('acct-body');
   if (!SHARED.accounts.length) {
-    tbody.innerHTML = '<tr><td colspan="6" class="cust-empty">No accounts configured</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="7" class="cust-empty">No accounts configured</td></tr>';
     return;
   }
   tbody.innerHTML = SHARED.accounts.map((a, i) => `
     <tr data-idx="${i}">
       <td>${portfolioToggleHtml(i, a.account_name)}</td>
       <td class="cust-acct-name">${esc(a.account_name || '')}</td>
+      <td>${a.common_name ? esc(a.common_name) : '—'}</td>
       <td>${a.slack_channel_name ? esc(a.slack_channel_name) : ''}<span class="cust-mono cust-sub">${a.slack_channel_id ? (a.slack_channel_name ? ' ' : '') + esc(a.slack_channel_id) : '—'}</span></td>
       <td>${a.asana_board_name ? esc(a.asana_board_name) : ''}<span class="cust-mono cust-sub">${a.project_gid ? (a.asana_board_name ? ' ' : '') + esc(a.project_gid) : '—'}</span></td>
       <td>${a.default_section_name ? esc(a.default_section_name) : '—'}</td>
@@ -2588,6 +2591,7 @@ function editSharedRow(idx) {
   tr.className = 'editing';
   tr.innerHTML = `
     <td><input type="text" id="e-name" value="${esc(a.account_name||'')}" style="width:100%"></td>
+    <td><input type="text" id="e-common-name" value="${esc(a.common_name||'')}" placeholder="If different (Drive/Environments)" style="width:100%"></td>
     <td><input type="text" id="e-slack-name" value="${esc(a.slack_channel_name||'')}" placeholder="Channel name" style="width:100%;margin-bottom:4px"><input type="text" id="e-slack" value="${esc(a.slack_channel_id||'')}" placeholder="Channel ID" class="cust-mono" style="width:100%;font-size:10px"></td>
     <td><input type="text" id="e-asana-name" value="${esc(a.asana_board_name||'')}" placeholder="Project name" style="width:100%;margin-bottom:4px"><input type="text" id="e-gid" value="${esc(a.project_gid||'')}" placeholder="Project GID" class="cust-mono" style="width:100%;font-size:10px"></td>
     <td><input type="text" id="e-section" value="${esc(a.default_section_name||'')}" placeholder="Section name" style="width:100%"></td>
@@ -2601,6 +2605,7 @@ function editSharedRow(idx) {
 function saveSharedRow(idx) {
   const a = SHARED.accounts[idx];
   a.account_name = document.getElementById('e-name').value.trim();
+  a.common_name = document.getElementById('e-common-name').value.trim() || '';
   a.slack_channel_name = document.getElementById('e-slack-name').value.trim() || '';
   a.slack_channel_id = document.getElementById('e-slack').value.trim() || '';
   a.asana_board_name = document.getElementById('e-asana-name').value.trim() || '';
@@ -2616,6 +2621,7 @@ function saveSharedRow(idx) {
 function addAccount() {
   const name = document.getElementById('new-name').value.trim();
   if (!name) return;
+  const commonName = document.getElementById('new-common-name').value.trim();
   const slackName = document.getElementById('new-slack-name').value.trim();
   const slack = document.getElementById('new-slack').value.trim();
   const asanaName = document.getElementById('new-asana-name').value.trim();
@@ -2623,6 +2629,7 @@ function addAccount() {
   const sectionName = document.getElementById('new-section').value.trim();
   SHARED.accounts.push({
     account_name: name,
+    common_name: commonName,
     slack_channel_name: slackName, slack_channel_id: slack, supporting_slack_channel_ids: [],
     asana_board_name: asanaName, project_gid: gid, default_section_name: sectionName, gdrive_folder_id: null
   });
@@ -2631,6 +2638,7 @@ function addAccount() {
   );
   addPortfolioStub(name);
   document.getElementById('new-name').value = '';
+  document.getElementById('new-common-name').value = '';
   document.getElementById('new-slack-name').value = '';
   document.getElementById('new-slack').value = '';
   document.getElementById('new-asana-name').value = '';
