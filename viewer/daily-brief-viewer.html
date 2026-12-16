@@ -4528,6 +4528,18 @@ function teamHealthColor(health) {
   return health ? (HEALTH_COLORS[health.level] || '#888') : '#ccc';
 }
 
+// Orders a group's entries the same way everywhere they're shown: all
+// environments first, then use cases in prod (Live), then use cases in any
+// other status except On Hold, then On Hold use cases last. Stable sort, so
+// entries within each bucket keep their original relative order.
+function orderGroupEntries(entries) {
+  const bucket = e => e.type === 'environment' ? 0
+    : e.uc.status === 'Live' ? 1
+    : e.uc.status === 'On Hold' ? 3
+    : 2;
+  return [...entries].sort((a, b) => bucket(a) - bucket(b));
+}
+
 // Groups teams/environments/use cases into one combined list: each team
 // becomes its own clickable group (its linked environments and use cases
 // nested underneath, tagged with an ENV/CASE badge), plus a final synthetic
@@ -4541,15 +4553,15 @@ function groupItemsByTeam(c) {
   const validTeamIds = new Set(c.teams.map(t => t.id));
   const groups = c.teams.map((team, teamIdx) => ({
     team, teamIdx, label: team.name, health: team.health,
-    entries: [
+    entries: orderGroupEntries([
       ...envEntries.filter(e => (e.env.team_ids || []).includes(team.id)),
       ...ucEntries.filter(e => e.uc.team_id === team.id),
-    ],
+    ]),
   }));
-  const unassigned = [
+  const unassigned = orderGroupEntries([
     ...envEntries.filter(e => !(e.env.team_ids || []).some(id => validTeamIds.has(id))),
     ...ucEntries.filter(e => !e.uc.team_id || !validTeamIds.has(e.uc.team_id)),
-  ];
+  ]);
   if (unassigned.length) groups.push({team: null, teamIdx: null, label: 'Unassigned', health: null, entries: unassigned});
   return groups;
 }
