@@ -493,17 +493,24 @@ body{font-family:var(--font);background:var(--bg);color:var(--t1);line-height:1.
 #area-content .env-detail-tab{border:none;background:none;padding:7px 2px;font-size:12px;color:var(--t3);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;}
 #area-content .env-detail-tab:hover{color:var(--t1);}
 #area-content .env-detail-tab.active{color:var(--accent-t);border-bottom-color:var(--accent);font-weight:600;}
-#area-content .env-glance{display:flex;flex-direction:column;gap:18px;}
-#area-content .env-glance-group-head{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--t3);margin-bottom:8px;}
+#area-content .env-glance{display:flex;flex-direction:column;gap:22px;}
+#area-content .env-glance-group{border-top:1px solid var(--border);padding-top:14px;}
+#area-content .env-glance-group:first-child{border-top:none;padding-top:0;}
+#area-content .env-glance-group-head{font-size:15px;font-weight:700;color:var(--t1);margin-bottom:10px;}
+#area-content .env-glance-section{margin-bottom:12px;}
+#area-content .env-glance-section:last-child{margin-bottom:0;}
+#area-content .env-glance-section-head{font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--t3);margin-bottom:6px;}
 #area-content .env-glance-nodes{display:flex;flex-wrap:wrap;gap:10px;}
 #area-content .env-glance-node{border:1.5px solid var(--border-strong);border-radius:var(--r);padding:10px 14px;min-width:160px;cursor:pointer;background:var(--surface);}
 #area-content .env-glance-node:hover{filter:brightness(.96);}
 #area-content .env-glance-node-top{font-weight:600;font-size:13px;}
 #area-content .env-glance-node-sub{font-size:11px;color:var(--t3);margin-top:2px;}
-#area-content .env-glance-legend{display:flex;gap:16px;font-size:11px;color:var(--t3);}
+#area-content .env-glance-legend{display:flex;gap:28px;font-size:11px;color:var(--t3);flex-wrap:wrap;border-top:1px solid var(--border);padding-top:14px;}
+#area-content .env-glance-legend-group{display:flex;align-items:center;gap:14px;flex-wrap:wrap;}
+#area-content .env-glance-legend-label{font-weight:700;letter-spacing:.05em;text-transform:uppercase;font-size:10px;color:var(--t3);margin-right:2px;}
 #area-content .env-glance-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:middle;}
 #area-content .env-glance-group-head-clickable{cursor:pointer;}
-#area-content .env-glance-group-head-clickable:hover{color:var(--t1);}
+#area-content .env-glance-group-head-clickable:hover{color:var(--accent-t);}
 #area-content .env-glance-node-pill{border-style:dashed;}
 
 /* ── Account Health area (migrated from templates/account_health.html) ──
@@ -4811,23 +4818,47 @@ function envDetailFilesHtml(env, idx) {
 // the master-detail view on that item.
 function combinedGlanceHtml(c) {
   const groups = groupItemsByTeam(c);
-  const groupsHtml = groups.map(g => `
-    <div class="env-glance-group">
-      <div class="env-glance-group-head ${g.team ? 'env-glance-group-head-clickable' : ''}" ${g.team ? `onclick="jumpToItemDetail('team', ${g.teamIdx})"` : ''}>${escEnv(g.label)}</div>
-      <div class="env-glance-nodes">
-        ${g.entries.length ? g.entries.map(e => glanceNodeHtml(e, g.health)).join('') : '<div class="hint" style="padding:0;">Nothing yet</div>'}
+  const groupsHtml = groups.map(g => {
+    const envs = g.entries.filter(e => e.type === 'environment');
+    const ucs = g.entries.filter(e => e.type === 'usecase');
+    const sections = [
+      {label: 'Environments', entries: envs},
+      {label: 'Use cases in prod', entries: ucs.filter(e => e.uc.status === 'Live')},
+      {label: 'Other use cases', entries: ucs.filter(e => e.uc.status !== 'Live' && e.uc.status !== 'On Hold')},
+      {label: 'On hold', entries: ucs.filter(e => e.uc.status === 'On Hold')},
+    ].filter(s => s.entries.length);
+    return `
+      <div class="env-glance-group">
+        <div class="env-glance-group-head ${g.team ? 'env-glance-group-head-clickable' : ''}" ${g.team ? `onclick="jumpToItemDetail('team', ${g.teamIdx})"` : ''}>${escEnv(g.label)}</div>
+        ${sections.length ? sections.map(s => `
+          <div class="env-glance-section">
+            <div class="env-glance-section-head">${escEnv(s.label)}</div>
+            <div class="env-glance-nodes">
+              ${s.entries.map(e => glanceNodeHtml(e, g.health)).join('')}
+            </div>
+          </div>
+        `).join('') : '<div class="hint" style="padding:0;">Nothing yet</div>'}
       </div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
   return `
     <div class="env-glance">
       ${groupsHtml}
       <div class="env-glance-legend">
-        <span><span class="env-glance-dot" style="background:${HEALTH_COLORS.Green}"></span>Healthy</span>
-        <span><span class="env-glance-dot" style="background:${HEALTH_COLORS.Yellow}"></span>Needs attention</span>
-        <span><span class="env-glance-dot" style="background:${HEALTH_COLORS.Red}"></span>Critical</span>
-        <span><span class="env-glance-dot" style="background:${USE_CASE_STATUS_COLORS.Live}"></span>Use case live</span>
-        <span><span class="env-glance-dot" style="background:${USE_CASE_STATUS_COLORS.Discovery}"></span>Use case discovery/other</span>
+        <div class="env-glance-legend-group">
+          <span class="env-glance-legend-label">Environments</span>
+          <span><span class="env-glance-dot" style="background:${HEALTH_COLORS.Green}"></span>Healthy</span>
+          <span><span class="env-glance-dot" style="background:${HEALTH_COLORS.Yellow}"></span>Needs attention</span>
+          <span><span class="env-glance-dot" style="background:${HEALTH_COLORS.Red}"></span>Critical</span>
+        </div>
+        <div class="env-glance-legend-group">
+          <span class="env-glance-legend-label">Use cases</span>
+          <span><span class="env-glance-dot" style="background:${USE_CASE_STATUS_COLORS.Live}"></span>Live</span>
+          <span><span class="env-glance-dot" style="background:${USE_CASE_STATUS_COLORS['In Progress']}"></span>In progress</span>
+          <span><span class="env-glance-dot" style="background:${USE_CASE_STATUS_COLORS.Discovery}"></span>Discovery</span>
+          <span><span class="env-glance-dot" style="background:${USE_CASE_STATUS_COLORS['On Hold']}"></span>On hold</span>
+          <span><span class="env-glance-dot" style="background:${USE_CASE_STATUS_COLORS.Retired}"></span>Retired</span>
+        </div>
       </div>
     </div>
   `;
