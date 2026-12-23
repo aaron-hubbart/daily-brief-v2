@@ -45,14 +45,14 @@
 </div>
 {% endmacro %}
 
-{% macro customer_update_body(item, item_checks, brief_date) %}
-{# Shared by the standalone 'customer-updates' branch and the
-   'account-recap-merged' branch's embedded draft — data-section is always
-   the literal 'customer-updates' regardless of which tab renders it, so
-   checkbox/subcheck persistence is correct either way (see api_section's
-   merge comment in app.py). #}
-{% set buckets = item.get('content', {}).get('textarea', '')|parse_status_buckets %}
-{% if buckets is not none %}
+{% macro bucket_checklist(buckets, item, item_checks, section_slug) %}
+{# Renders a parse_status_buckets() result (Updates/FYI, Pending Action
+   Items, Blockers/Risks) as individually-checkable bullets. Shared by
+   customer_update_body (the Customer Update draft textarea, always
+   data-section="customer-updates") and the account-recap-merged branch's
+   card body (data-section="account-recap") below, so both bucket-shaped
+   sources get the same per-bullet checkbox behavior instead of one being
+   checkable and the other a flattened, non-checkable block. #}
 <div class="update-preview">
   {% for bucket in buckets %}
   <div class="status-bucket {{ bucket.key }}">
@@ -65,7 +65,7 @@
       {% set subitem_key = bucket.key ~ ':' ~ (bullet|subitem_hash) %}
       {% set bullet_checked = item_checks.get(subitem_key, false) %}
       <li>
-        <label class="subcheck{% if bullet_checked %} done{% endif %}" data-subitem-key="{{ subitem_key }}" data-item-key="{{ item.item_key }}" data-section="customer-updates">
+        <label class="subcheck{% if bullet_checked %} done{% endif %}" data-subitem-key="{{ subitem_key }}" data-item-key="{{ item.item_key }}" data-section="{{ section_slug }}">
           <input type="checkbox" {% if bullet_checked %}checked{% endif %}>
           <span>{{ bullet|autolink_jira }}</span>
         </label>
@@ -76,6 +76,17 @@
   </div>
   {% endfor %}
 </div>
+{% endmacro %}
+
+{% macro customer_update_body(item, item_checks, brief_date) %}
+{# Shared by the standalone 'customer-updates' branch and the
+   'account-recap-merged' branch's embedded draft — data-section is always
+   the literal 'customer-updates' regardless of which tab renders it, so
+   checkbox/subcheck persistence is correct either way (see api_section's
+   merge comment in app.py). #}
+{% set buckets = item.get('content', {}).get('textarea', '')|parse_status_buckets %}
+{% if buckets is not none %}
+{{ bucket_checklist(buckets, item, item_checks, 'customer-updates') }}
 {% endif %}
 {# No read-only preview for the un-bucketed fallback (no three-header
    match in parse_status_buckets): it would just repeat the raw text
@@ -265,19 +276,36 @@
      folded into the same card (correlated by account slug in app.py), and
      the FYI items rendered last as their own labeled subsection — placing
      FYI alongside the mandatory General/Admin catch-all entry, which is
-     always last in the recap ordering (see SKILL.md, Part B). #}
+     always last in the recap ordering (see SKILL.md, Part B).
+
+     Every item renders as the same collapsible acct-card here regardless
+     of item_type: a 'card' item typically carries content.html_content
+     and/or content.action_items, a 'checkable' item typically carries a
+     bucket-shaped subtitle (Updates/FYI, Pending Action Items,
+     Blockers/Risks), and either can also carry links. Previously the
+     card *shape* branched on item_type, so an account the generator wrote
+     as 'checkable' rendered as a flat, non-collapsible block with its
+     Pending Action Items bullets un-checkable, inconsistent with 'card'
+     accounts right next to it in the same list — see the Dec 2026
+     "checkbox and grouping" bug report. #}
   {% set checked_subitems = checked_subitems or {} %}
   {% set customer_updates_by_slug = customer_updates_by_slug or {} %}
   {% for item in section_items %}
-  {% if item.item_type == 'card' %}
   {% set item_checks = checked_subitems.get(item.item_key, {}) %}
   <details class="acct-card" data-id="{{ item.item_key }}">
     <summary>
       <span class="acct-card-name">{{ item.title }}</span>
-      {% if item.get('content', {}).get('status') %}<span class="acct-card-meta">{{ item.get('content', {}).get('status')|capitalize }}</span>{% endif %}
+      {% if item.badge %}<span class="badge {{ item.badge.get('class', '') }}">{{ item.badge.get('label', '') }}</span>
+      {% elif item.get('content', {}).get('status') %}<span class="acct-card-meta">{{ item.get('content', {}).get('status')|capitalize }}</span>{% endif %}
     </summary>
     <div class="acct-card-body">
       {% if item.get('content', {}).get('html_content') %}<div style="line-height:1.5;color:var(--t1);">{{ item.get('content', {}).get('html_content')|safe }}</div>{% endif %}
+      {% set buckets = item.subtitle|parse_status_buckets %}
+      {% if buckets is not none %}
+      {{ bucket_checklist(buckets, item, item_checks, 'account-recap') }}
+      {% elif item.subtitle %}
+      <div style="line-height:1.5;color:var(--t2);font-size:12px;">{{ item.subtitle|format_status_buckets }}</div>
+      {% endif %}
       {% if item.get('content', {}).get('action_items') %}
       <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
         <div style="font-size:10px;font-weight:700;color:var(--accent-t);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px;">Action Items</div>
@@ -295,6 +323,13 @@
         </ul>
       </div>
       {% endif %}
+      {% if item.links %}
+      <div class="ilinks" style="margin-top:8px;">
+        {% for link in item.links %}
+        <a class="{{ link.get('class', 'lbtn') }}" href="{{ link.url|resolve_link_url }}" target="_blank">{{ link.label }}</a>
+        {% endfor %}
+      </div>
+      {% endif %}
       <a class="lbtn" href="claude://claude.ai/new?q={{ ('/daily-brief Refresh section:account-recap account:' + (item.title|replace(' & ', '-')|replace('.', '')|replace(',', '')|replace(' ', '-')|lower) + ' date:' + brief_date)|urlencode }}" target="_blank" style="margin-top:8px;display:inline-block;">Refresh</a>
 
       {% set cu = customer_updates_by_slug.get(item.item_key[6:]) if item.item_key.startswith('recap-') else none %}
@@ -306,9 +341,6 @@
       {% endif %}
     </div>
   </details>
-  {% else %}
-  {{ checkable_item(item) }}
-  {% endif %}
   {% endfor %}
 
   {% for cu in (orphan_customer_updates or []) %}
